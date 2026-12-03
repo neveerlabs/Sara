@@ -364,7 +364,7 @@ void main() {
     final decoration =
         body.styleSheet!.horizontalRuleDecoration! as BoxDecoration;
     expect((decoration.border! as Border).top.width, 1);
-    expect((decoration.border! as Border).top.color, const Color(0xFF424449));
+    expect((decoration.border! as Border).top.color, const Color(0xFF363636));
   });
 
   testWidgets('clarification choices send and summarize their answer', (
@@ -729,7 +729,7 @@ void main() {
         find.byKey(const ValueKey('website-badge-https://localhost/first')),
       );
       final badgeDecoration = firstBadge.decoration! as BoxDecoration;
-      expect(badgeDecoration.color, const Color(0xFF2A2B2F));
+      expect(badgeDecoration.color, const Color(0xFF242424));
       expect(badgeDecoration.border, isNotNull);
       final buttonSurface = tester.widget<Material>(
         find.byKey(
@@ -838,8 +838,8 @@ void main() {
         ),
       );
       expect(bashHighlight.language, 'bash');
-      expect(bashHighlight.theme['root']?.color, const Color(0xFFC9D5E8));
-      expect(bashHighlight.theme['built_in']?.color, const Color(0xFF61AFEF));
+      expect(bashHighlight.theme['root']?.color, const Color(0xFFF2F2F2));
+      expect(bashHighlight.theme['built_in']?.color, const Color(0xFFF2F2F2));
       expect(
         tester
             .getRect(find.byKey(const ValueKey('terminal-command-approval')))
@@ -1130,7 +1130,7 @@ void main() {
     expect(notificationArguments.single.last, 'The result is ready.');
   });
 
-  testWidgets('Settings About opens from the header without a nav selection', (
+  testWidgets('Settings About opens from its sidebar navigation item', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -1158,8 +1158,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
-    final aboutButton = find.byKey(const ValueKey('settings-about-button'));
-    expect(tester.widget<IconButton>(aboutButton).tooltip, 'About Sara');
+    final aboutButton = find.byKey(const ValueKey('settings-nav-about'));
     expect(
       find.descendant(
         of: aboutButton,
@@ -1178,7 +1177,7 @@ void main() {
     expect(find.text('Support & feedback'), findsOneWidget);
     await AppLanguageController.set(AppLanguage.indonesian);
     await tester.pumpAndSettle();
-    expect(find.text('Tentang Sara'), findsOneWidget);
+    expect(find.text('Tentang'), findsNWidgets(2));
     expect(find.text('Dukungan & masukan'), findsOneWidget);
     await AppLanguageController.set(AppLanguage.english);
     await tester.pumpAndSettle();
@@ -1209,7 +1208,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('settings sidebar shows version and build below Data', (
+  testWidgets('settings sidebar shows version and build below About', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -1220,7 +1219,7 @@ void main() {
       appName: 'Sara',
       packageName: 'sara_desktop',
       version: '1.1.6',
-      buildNumber: '6',
+      buildNumber: '18',
       buildSignature: '',
     );
     addTearDown(
@@ -1243,15 +1242,24 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
-    final dataItem = find.byKey(const ValueKey('settings-nav-data'));
-    final versionLabel = find.byKey(const ValueKey('settings-app-version'));
-    expect(find.text('Version 1.1.6+6'), findsOneWidget);
-    expect(
-      tester.getRect(versionLabel).top,
-      greaterThan(tester.getRect(dataItem).bottom),
+    final aboutItem = find.byKey(const ValueKey('settings-nav-about'));
+    await tester.tap(aboutItem);
+    await tester.pumpAndSettle();
+    final aboutSurface = tester.widget<Container>(
+      find.descendant(of: aboutItem, matching: find.byType(Container)).first,
     );
     expect(
-      tester.getRect(versionLabel).top - tester.getRect(dataItem).bottom,
+      (aboutSurface.decoration! as BoxDecoration).color,
+      const Color(0xFF3E3E3E),
+    );
+    final versionLabel = find.byKey(const ValueKey('settings-app-version'));
+    expect(find.text('Version 1.1.6+18'), findsOneWidget);
+    expect(
+      tester.getRect(versionLabel).top,
+      greaterThan(tester.getRect(aboutItem).bottom),
+    );
+    expect(
+      tester.getRect(versionLabel).top - tester.getRect(aboutItem).bottom,
       lessThan(20),
     );
     expect(
@@ -1378,7 +1386,7 @@ void main() {
             find.byKey(const ValueKey('settings-content-panel')),
           )
           .color,
-      const Color(0xFF24262A),
+      const Color(0xFF1A1A1A),
     );
     final cameraSwitch = find.byKey(const ValueKey('camera-access-switch'));
     expect(tester.widget<Switch>(cameraSwitch).value, isFalse);
@@ -1388,11 +1396,11 @@ void main() {
     expect(activeSwitch.value, isTrue);
     expect(
       activeSwitch.thumbColor?.resolve({WidgetState.selected}),
-      const Color(0xFFDCE4F5),
+      const Color(0xFFF2F2F2),
     );
     expect(
       activeSwitch.trackColor?.resolve({WidgetState.selected}),
-      const Color(0xFF46536D),
+      const Color(0xFF646464),
     );
     expect(
       (await SharedPreferences.getInstance()).getBool('sara_camera_enabled'),
@@ -2516,6 +2524,71 @@ void main() {
     expect(find.byIcon(LucideIcons300.triangleAlert), findsOneWidget);
   });
 
+  testWidgets(
+    'shows a centered spinner then opens at the latest message without scroll control',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final historyLoad = Completer<List<ChatMessage>>();
+      final messageStore = _DelayedHistoryMessageStore(historyLoad.future);
+      await tester.pumpWidget(
+        _testApp(messageStore: messageStore, replyService: _FakeReplyService()),
+      );
+      await tester.pump(const Duration(milliseconds: 220));
+
+      final spinner = find.byType(CircularProgressIndicator);
+      expect(spinner, findsOneWidget);
+      final composerRect = tester.getRect(
+        find.byKey(const ValueKey('chat-composer')),
+      );
+      final roomRect = tester.getRect(
+        find.byKey(const ValueKey('room-file-drop-target')),
+      );
+      expect(
+        tester.getCenter(spinner).dy,
+        closeTo((roomRect.top + composerRect.top) / 2, 1),
+      );
+      expect(
+        find.byKey(const ValueKey('scroll-to-bottom-button')),
+        findsNothing,
+      );
+
+      historyLoad.complete(
+        List.generate(
+          18,
+          (index) => ChatMessage(
+            id: 'delayed-history-$index',
+            role: index.isEven ? 'user' : 'model',
+            content:
+                'History message $index ${'A longer conversation line. ' * 14}',
+            timestamp: 'Kamis, 3 Desember 2026, 00:00',
+            createdAtUtc: index,
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 100; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (spinner.evaluate().isEmpty) {
+          break;
+        }
+      }
+
+      expect(spinner, findsNothing);
+      final conversation = tester.widget<ListView>(find.byType(ListView).first);
+      expect(
+        conversation.controller!.position.extentAfter,
+        lessThanOrEqualTo(1),
+      );
+      expect(
+        find.byKey(const ValueKey('scroll-to-bottom-button')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('restores bottom scroll on launch, scroll-up, and send', (
     tester,
   ) async {
@@ -2572,7 +2645,7 @@ void main() {
     );
     expect(scrollButtonRect.bottom, lessThan(composerRect.top));
     expect(composerRect.top - scrollButtonRect.bottom, closeTo(8, 1));
-    expect(scrollButtonShape.side.color, const Color(0xFF55565B));
+    expect(scrollButtonShape.side.color, const Color(0xFF363636));
     expect(composerRect.top - scrollButtonRect.bottom, lessThanOrEqualTo(12));
     expect(find.byKey(const ValueKey('scroll-to-bottom-icon')), findsOneWidget);
     expect(
@@ -3017,7 +3090,7 @@ void main() {
     for (final key in ['copy-user-target', 'edit-target']) {
       expect(
         tester.widget<IconButton>(find.byKey(ValueKey(key))).color,
-        const Color(0xFF9AA3B2),
+        const Color(0xFFA6A6A6),
       );
     }
     final actions = tester.widget<Container>(
@@ -3265,7 +3338,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-    expect(scaffold.backgroundColor, Colors.black);
+    expect(scaffold.backgroundColor, const Color(0xFF0B0B0B));
     expect(
       find.byKey(const ValueKey('footer-bottom-background')),
       findsOneWidget,
@@ -3305,14 +3378,14 @@ void main() {
     );
     expect(
       emptyButton.style!.backgroundColor!.resolve({}),
-      const Color(0xFF3A4B6A),
+      const Color(0xFF3A3A3A),
     );
     final composer = tester.widget<Container>(
       find.byKey(const ValueKey('chat-composer')),
     );
     expect(
       (composer.decoration! as BoxDecoration).color,
-      const Color(0xFF2A2B2F),
+      const Color(0xFF242424),
     );
     final inputDecoration = tester
         .widget<TextField>(find.byType(TextField))
@@ -3345,7 +3418,7 @@ void main() {
     );
     expect(
       readyButton.style!.backgroundColor!.resolve({}),
-      const Color(0xFF3D70D8),
+      const Color(0xFFF2F2F2),
     );
     expect(readyButton.style!.elevation!.resolve({}), 0);
     expect(readyButton.style!.side!.resolve({})?.width, 0.25);
@@ -4398,7 +4471,7 @@ void main() {
     final retryWidget = tester.widget<IconButton>(retryButton);
     expect(retryWidget.constraints!.maxWidth, 26);
     expect(retryWidget.style?.backgroundColor?.resolve({}), isNull);
-    expect(retryWidget.color, const Color(0xFF9AA3B2));
+    expect(retryWidget.color, const Color(0xFFA6A6A6));
 
     replyService.error = null;
     await tester.tap(find.byTooltip('Retry message'));
@@ -5152,7 +5225,7 @@ void main() {
           )
           .first,
     );
-    expect(menuMaterial.color, const Color(0xFF202124));
+    expect(menuMaterial.color, const Color(0xFF171717));
     expect(find.text('Camera'), findsOneWidget);
     expect(find.text('Photo'), findsOneWidget);
     expect(find.text('File'), findsOneWidget);
@@ -5183,13 +5256,24 @@ void main() {
     final settingsButtonRect = tester.getRect(find.byTooltip('Settings'));
     expect(settingsButtonRect.right, greaterThan(1200));
     expect(settingsButtonRect.bottom, greaterThan(740));
+    final settingsDialog = tester.widget<Dialog>(find.byType(Dialog));
+    expect(settingsDialog.backgroundColor, const Color(0xFF181818));
     final settingsDialogRect = tester.getRect(find.byType(Dialog));
-    expect(settingsDialogRect.width, greaterThan(780));
+    expect(settingsDialogRect.width, greaterThan(1000));
     expect(settingsDialogRect.height, greaterThan(540));
     expect(find.text('Personal'), findsNWidgets(2));
     expect(find.text('Make Sara feel more like yours.'), findsOneWidget);
     final settingsPanel = tester.getRect(
       find.byKey(const ValueKey('settings-content-panel')),
+    );
+    expect(settingsPanel.width, greaterThan(800));
+    expect(
+      tester
+          .widget<Container>(
+            find.byKey(const ValueKey('settings-content-panel')),
+          )
+          .color,
+      const Color(0xFF1A1A1A),
     );
     final personalSubtitle = tester.getRect(
       find.text('Make Sara feel more like yours.'),
@@ -5211,27 +5295,27 @@ void main() {
     );
     expect(
       webSearchSwitch.thumbColor?.resolve(const {}),
-      const Color(0xFFB4BAC7),
+      const Color(0xFFBDBDBD),
     );
     expect(
       webSearchSwitch.thumbColor?.resolve({WidgetState.selected}),
-      const Color(0xFFDCE4F5),
+      const Color(0xFFF2F2F2),
     );
     expect(
       webSearchSwitch.trackColor?.resolve(const {}),
-      const Color(0xFF414752),
+      const Color(0xFF414141),
     );
     expect(
       webSearchSwitch.trackColor?.resolve({WidgetState.selected}),
-      const Color(0xFF46536D),
+      const Color(0xFF646464),
     );
     expect(
       webSearchSwitch.trackOutlineColor?.resolve(const {}),
-      const Color(0xFF687080),
+      const Color(0xFF606060),
     );
     expect(
       webSearchSwitch.trackOutlineColor?.resolve({WidgetState.selected}),
-      const Color(0xFF46536D),
+      const Color(0xFF646464),
     );
     expect(find.text('Provider'), findsOneWidget);
     expect(find.text('Model'), findsOneWidget);
@@ -5897,6 +5981,15 @@ class _MemoryMessageStore implements MessageStore {
 
   @override
   Future<void> close() async {}
+}
+
+class _DelayedHistoryMessageStore extends _MemoryMessageStore {
+  _DelayedHistoryMessageStore(this.history);
+
+  final Future<List<ChatMessage>> history;
+
+  @override
+  Future<List<ChatMessage>> loadActiveMessages() => history;
 }
 
 class _BranchMemoryMessageStore extends _MemoryMessageStore {

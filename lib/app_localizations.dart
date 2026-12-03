@@ -70,6 +70,7 @@ const _indonesian = <String, String>{
   'Close Sara': 'Tutup Sara',
   'Later': 'Nanti',
   'Retry': 'Coba lagi',
+  'About': 'Tentang',
   'About Sara': 'Tentang Sara',
   'Learn about Sara and get help.': 'Kenali Sara dan dapatkan bantuan.',
   'A personal AI chat for your desktop.': 'Chat AI personal untuk desktop-mu.',

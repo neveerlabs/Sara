@@ -141,18 +141,33 @@ Future<Uint8List?> _readClipboardImageFromSystem() async {
   return null;
 }
 
-const _canvas = Color(0xFF000000);
-const _surface = Color(0xFF202124);
-const _surfaceRaised = Color(0xFF2A2B2F);
-const _border = Color(0xFF424449);
-const _muted = Color(0xFF9AA3B2);
-const _text = Color(0xFFE6EAF2);
-const _accent = Color(0xFF79A0FF);
+const _canvas = Color(0xFF0B0B0B);
+const _surface = Color(0xFF171717);
+const _surfaceRaised = Color(0xFF242424);
+const _border = Color(0xFF363636);
+const _muted = Color(0xFFA6A6A6);
+const _text = Color(0xFFF2F2F2);
+const _accent = Color(0xFFD6D6D6);
 const _githubInsertions = Color(0xFF81B88B);
 const _githubDeletions = Color(0xFFC74E39);
 const _githubChanges = Color(0xFFD7BA7D);
 const _providerStorageKey = 'ai_provider';
 const _modelStorageKey = 'ai_model';
+
+final _monochromeCodeHighlightTheme = <String, TextStyle>{
+  for (final entry in atomOneDarkTheme.entries)
+    entry.key: entry.value.copyWith(
+      color: entry.key.contains('comment')
+          ? _muted
+          : entry.key.contains('string') ||
+                entry.key.contains('number') ||
+                entry.key.contains('literal')
+          ? const Color(0xFFD0D0D0)
+          : const Color(0xFFE2E2E2),
+      backgroundColor: Colors.transparent,
+    ),
+  'root': const TextStyle(color: _text, backgroundColor: Colors.transparent),
+};
 const _defaultModel = 'gemini-3.5-flash-lite';
 const _emojiFontFamily = 'Noto Color Emoji';
 const _uuid = Uuid();
@@ -371,7 +386,7 @@ void _showToast(
           child: DecoratedBox(
             key: const ValueKey('toast-message'),
             decoration: BoxDecoration(
-              color: const Color(0xF02B303A),
+              color: _surface,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(color: const Color(0x554E5665)),
               boxShadow: const [
@@ -586,7 +601,7 @@ class _SaraAppState extends State<SaraApp> {
               borderRadius: BorderRadius.all(Radius.circular(10)),
             ),
             focusedBorder: OutlineInputBorder(
-              borderSide: BorderSide(color: _accent),
+              borderSide: BorderSide(color: _muted),
               borderRadius: BorderRadius.all(Radius.circular(10)),
             ),
           ),
@@ -599,7 +614,7 @@ class _SaraAppState extends State<SaraApp> {
           useMaterial3: true,
           textSelectionTheme: const TextSelectionThemeData(
             cursorColor: _accent,
-            selectionColor: Color(0x6679A0FF),
+            selectionColor: Color(0x66D6D6D6),
             selectionHandleColor: _accent,
           ),
         ),
@@ -705,6 +720,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Set<CameraPreviewSession> _saraCameraSessions = {};
   late final Future<void> Function(String message) _unseenErrorHandler;
   bool _isLoadingHistory = true;
+  bool _isSettlingInitialHistory = false;
   bool _isSending = false;
   bool _isSavingClarification = false;
   bool _proactiveModeAllows = false;
@@ -884,6 +900,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _terminalActivitiesByResponse
           ..clear()
           ..addAll(terminalActivities);
+        _isSettlingInitialHistory = history.isNotEmpty;
+        _showScrollToBottom = false;
         _isLoadingHistory = false;
       });
       if (replyService is GeminiReplyService) {
@@ -901,10 +919,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         );
       }
-      if (history.isNotEmpty) _scrollToInitialLatest();
+      if (history.isNotEmpty) {
+        _scrollToInitialLatest(revealHistoryAfterSettle: true);
+      }
     } catch (error) {
       if (!mounted) return;
-      setState(() => _isLoadingHistory = false);
+      setState(() {
+        _isLoadingHistory = false;
+        _isSettlingInitialHistory = false;
+      });
       _showMessage(
         appText(
           'Could not open local chat storage: {error}',
@@ -2518,28 +2541,66 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
   }
 
-  void _scrollToInitialLatest() {
+  void _scrollToInitialLatest({bool revealHistoryAfterSettle = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scrollController.hasClients) {
-        _settleScrollAtLatest(0);
-      }
+      if (!mounted) return;
+      _settleScrollAtLatest(
+        0,
+        revealHistoryAfterSettle: revealHistoryAfterSettle,
+      );
     });
   }
 
-  void _settleScrollAtLatest(int attempt) {
+  void _settleScrollAtLatest(
+    int attempt, {
+    bool revealHistoryAfterSettle = false,
+  }) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      if (position.extentAfter > 1 && attempt < 40) {
-        _scrollController.jumpTo(position.maxScrollExtent);
-        _settleScrollAtLatest(attempt + 1);
+      if (!mounted) return;
+      if (!_scrollController.hasClients) {
+        if (revealHistoryAfterSettle && attempt < 80) {
+          _settleScrollAtLatest(attempt + 1, revealHistoryAfterSettle: true);
+        } else if (revealHistoryAfterSettle && _isSettlingInitialHistory) {
+          setState(() => _isSettlingInitialHistory = false);
+        }
         return;
+      }
+      final position = _scrollController.position;
+      if (!position.hasContentDimensions && revealHistoryAfterSettle) {
+        if (attempt < 80) {
+          _settleScrollAtLatest(attempt + 1, revealHistoryAfterSettle: true);
+        } else if (_isSettlingInitialHistory) {
+          setState(() => _isSettlingInitialHistory = false);
+        }
+        return;
+      }
+      if (position.extentAfter > 1) {
+        _scrollController.jumpTo(position.maxScrollExtent);
+        if (attempt < 80) {
+          _settleScrollAtLatest(
+            attempt + 1,
+            revealHistoryAfterSettle: revealHistoryAfterSettle,
+          );
+          return;
+        }
+      }
+      if (revealHistoryAfterSettle && _isSettlingInitialHistory) {
+        setState(() {
+          _isSettlingInitialHistory = false;
+          _showScrollToBottom = false;
+        });
       }
       _handleScroll();
     });
   }
 
   void _handleScroll() {
+    if (_isLoadingHistory || _isSettlingInitialHistory) {
+      if (_showScrollToBottom && mounted) {
+        setState(() => _showScrollToBottom = false);
+      }
+      return;
+    }
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     final shouldShow = position.extentAfter > 80;
@@ -3066,6 +3127,76 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         : _errorNotifications[selectedErrorNotificationIndex];
     final showInlineSettings =
         MediaQuery.sizeOf(context).width < 680 && !showSearchResultsPanel;
+
+    Widget buildConversationContent() {
+      if (visibleMessages.isEmpty) return const _WelcomeView();
+      return ListenableBuilder(
+        listenable: Listenable.merge([
+          _speechPlaybackController.speakingMessageId,
+          _speechPlaybackController.loadingMessageId,
+        ]),
+        builder: (context, _) => _ConversationView(
+          messages: visibleMessages,
+          attachmentStorage:
+              widget.attachmentStorage ?? _defaultAttachmentStorage,
+          linkPreviewService: _linkPreviewService,
+          onOpenLink: _openSearchResultLink,
+          scrollController: _scrollController,
+          conversationListKey: _conversationListKey,
+          isSending: _isSending || _isSavingClarification,
+          showReplyIndicator: _isSending && !_hasStreamedReply,
+          retryErrors: _retryErrors,
+          onRetryMessage: _retryMessage,
+          onDeleteMessage: _deleteMessageAndFollowing,
+          onEditMessage: _submitEditedMessage,
+          onProactiveModeChanged: _recordConversationProactiveMode,
+          messageBranches: _messageBranches,
+          onActivateBranch: _activateMessageBranch,
+          onRegenerateMessage: _regenerateMessage,
+          attachmentsByMessage: _attachmentsByMessage,
+          terminalActivitiesByResponse: _terminalActivitiesByResponse,
+          activeReplyResponseMessageId: _activeReplyResponseMessageId,
+          assistantFeedback: _assistantFeedback,
+          onSetAssistantFeedback: _setAssistantFeedback,
+          assistantReactions: _assistantReactions,
+          onSetAssistantReaction: _setAssistantReaction,
+          speakingMessageId: _speechPlaybackController.speakingMessageId.value,
+          loadingSpeechMessageId:
+              _speechPlaybackController.loadingMessageId.value,
+          onToggleSpeech: _toggleSpeech,
+          showScrollToBottom: _showScrollToBottom,
+          onScrollToBottom: _scrollToLatest,
+          onScrollMetricsChanged: _handleScroll,
+          onUserScroll: _handleUserScroll,
+          onShowSearchResults: (messageId) => setState(() {
+            _searchResultsMessageId = messageId;
+          }),
+          onAnswerClarification: _answerClarification,
+          onSubmitClarification: (messageId) =>
+              unawaited(_submitClarificationAnswers(messageId)),
+        ),
+      );
+    }
+
+    final Widget conversationContent;
+    if (_isLoadingHistory) {
+      conversationContent = const Center(child: CircularProgressIndicator());
+    } else if (_isSettlingInitialHistory) {
+      conversationContent = Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: ExcludeSemantics(
+              child: Opacity(opacity: 0, child: buildConversationContent()),
+            ),
+          ),
+          const Center(child: CircularProgressIndicator()),
+        ],
+      );
+    } else {
+      conversationContent = buildConversationContent();
+    }
+
     return Scaffold(
       backgroundColor: _canvas,
       body: SafeArea(
@@ -3123,100 +3254,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               Expanded(
                                 child: Column(
                                   children: [
-                                    Expanded(
-                                      child: _isLoadingHistory
-                                          ? const Center(
-                                              child:
-                                                  CircularProgressIndicator(),
-                                            )
-                                          : visibleMessages.isEmpty
-                                          ? const _WelcomeView()
-                                          : ListenableBuilder(
-                                              listenable: Listenable.merge([
-                                                _speechPlaybackController
-                                                    .speakingMessageId,
-                                                _speechPlaybackController
-                                                    .loadingMessageId,
-                                              ]),
-                                              builder: (context, _) => _ConversationView(
-                                                messages: visibleMessages,
-                                                attachmentStorage:
-                                                    widget.attachmentStorage ??
-                                                    _defaultAttachmentStorage,
-                                                linkPreviewService:
-                                                    _linkPreviewService,
-                                                onOpenLink:
-                                                    _openSearchResultLink,
-                                                scrollController:
-                                                    _scrollController,
-                                                conversationListKey:
-                                                    _conversationListKey,
-                                                isSending:
-                                                    _isSending ||
-                                                    _isSavingClarification,
-                                                showReplyIndicator:
-                                                    _isSending &&
-                                                    !_hasStreamedReply,
-                                                retryErrors: _retryErrors,
-                                                onRetryMessage: _retryMessage,
-                                                onDeleteMessage:
-                                                    _deleteMessageAndFollowing,
-                                                onEditMessage:
-                                                    _submitEditedMessage,
-                                                onProactiveModeChanged:
-                                                    _recordConversationProactiveMode,
-                                                messageBranches:
-                                                    _messageBranches,
-                                                onActivateBranch:
-                                                    _activateMessageBranch,
-                                                onRegenerateMessage:
-                                                    _regenerateMessage,
-                                                attachmentsByMessage:
-                                                    _attachmentsByMessage,
-                                                terminalActivitiesByResponse:
-                                                    _terminalActivitiesByResponse,
-                                                activeReplyResponseMessageId:
-                                                    _activeReplyResponseMessageId,
-                                                assistantFeedback:
-                                                    _assistantFeedback,
-                                                onSetAssistantFeedback:
-                                                    _setAssistantFeedback,
-                                                assistantReactions:
-                                                    _assistantReactions,
-                                                onSetAssistantReaction:
-                                                    _setAssistantReaction,
-                                                speakingMessageId:
-                                                    _speechPlaybackController
-                                                        .speakingMessageId
-                                                        .value,
-                                                loadingSpeechMessageId:
-                                                    _speechPlaybackController
-                                                        .loadingMessageId
-                                                        .value,
-                                                onToggleSpeech: _toggleSpeech,
-                                                showScrollToBottom:
-                                                    _showScrollToBottom,
-                                                onScrollToBottom:
-                                                    _scrollToLatest,
-                                                onScrollMetricsChanged:
-                                                    _handleScroll,
-                                                onUserScroll: _handleUserScroll,
-                                                onShowSearchResults:
-                                                    (messageId) => setState(() {
-                                                      _searchResultsMessageId =
-                                                          messageId;
-                                                    }),
-                                                onAnswerClarification:
-                                                    _answerClarification,
-                                                onSubmitClarification:
-                                                    (messageId) => unawaited(
-                                                      _submitClarificationAnswers(
-                                                        messageId,
-                                                      ),
-                                                    ),
-                                              ),
-                                            ),
-                                    ),
+                                    Expanded(child: conversationContent),
                                     ConstrainedBox(
                                       constraints: BoxConstraints(
                                         maxHeight: constraints.maxHeight,
@@ -3352,7 +3390,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         child: Center(
                           child: Material(
                             key: const ValueKey('sara-camera-active-indicator'),
-                            color: const Color(0xF02B303A),
+                            color: _surface,
                             borderRadius: BorderRadius.circular(20),
                             child: Padding(
                               padding: const EdgeInsets.only(
@@ -3405,7 +3443,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           child: Container(
                             margin: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: const Color(0x332D5798),
+                              color: const Color(0x335C5C5C),
                               border: Border.all(color: _accent, width: 2),
                               borderRadius: BorderRadius.circular(20),
                             ),
@@ -3490,11 +3528,11 @@ class _ErrorNotificationPanel extends StatelessWidget {
         final width = constraints.maxWidth < 360 ? constraints.maxWidth : 360.0;
         return Material(
           key: const ValueKey('error-notification-panel'),
-          color: const Color(0xFF202226),
+          color: _surface,
           elevation: 12,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            side: const BorderSide(color: Color(0xFF41444A)),
+            side: const BorderSide(color: _border),
             borderRadius: BorderRadius.circular(12),
           ),
           child: SizedBox(
@@ -3545,11 +3583,8 @@ class _ErrorNotificationPanel extends StatelessWidget {
               shrinkWrap: true,
               padding: EdgeInsets.zero,
               itemCount: notifications.length,
-              separatorBuilder: (context, index) => const Divider(
-                height: 1,
-                thickness: 1,
-                color: Color(0xFF35383E),
-              ),
+              separatorBuilder: (context, index) =>
+                  const Divider(height: 1, thickness: 1, color: _border),
               itemBuilder: (context, index) {
                 final notification = notifications[index];
                 return _notificationRow(notification);
@@ -3591,10 +3626,7 @@ class _ErrorNotificationPanel extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   dateLabel,
-                  style: const TextStyle(
-                    color: Color(0xFF828791),
-                    fontSize: 10,
-                  ),
+                  style: const TextStyle(color: _muted, fontSize: 10),
                 ),
               ],
             ),
@@ -3613,7 +3645,7 @@ class _ErrorNotificationPanel extends StatelessWidget {
                   const SizedBox(width: 10),
                   const DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Color(0xFF579BFF),
+                      color: _accent,
                       shape: BoxShape.circle,
                     ),
                     child: SizedBox(width: 7, height: 7),
@@ -4040,7 +4072,7 @@ class _GitHubCommitPreviewCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          const Divider(height: 1, color: Color(0xFF3B3E44)),
+          const Divider(height: 1, color: _border),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Text.rich(
@@ -4072,7 +4104,7 @@ class _GitHubCommitPreviewCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const Divider(height: 1, color: Color(0xFF3B3E44)),
+          const Divider(height: 1, color: _border),
           const SizedBox(height: 4),
           InkWell(
             key: const ValueKey('github-commit-open-link'),
@@ -4123,13 +4155,13 @@ class _GitHubCommitPreviewCard extends StatelessWidget {
       height: 32,
       alignment: Alignment.center,
       decoration: const BoxDecoration(
-        color: Color(0xFF384258),
+        color: Color(0xFF3A3A3A),
         shape: BoxShape.circle,
       ),
       child: Text(
         commit.username.isEmpty ? '?' : commit.username[0].toUpperCase(),
         style: const TextStyle(
-          color: Color(0xFFDCE3EF),
+          color: Color(0xFFD8D8D8),
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
@@ -4147,10 +4179,10 @@ class _GitHubCommitCardFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: const ValueKey('github-commit-preview'),
-      color: const Color(0xFF1E2127),
+      color: _surface,
       elevation: 10,
       shape: RoundedRectangleBorder(
-        side: const BorderSide(color: Color(0xFF464A52)),
+        side: const BorderSide(color: _border),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Padding(padding: const EdgeInsets.all(9), child: child),
@@ -4267,12 +4299,12 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF24262A),
+      color: _canvas,
       child: Container(
         key: const ValueKey('linux-window-title-bar'),
         height: 36,
         decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Color(0xFF34363B))),
+          border: Border(bottom: BorderSide(color: _border)),
         ),
         child: Stack(
           children: [
@@ -4385,10 +4417,7 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFE24B4B),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: const Color(0xFF24262A),
-                                  width: 1,
-                                ),
+                                border: Border.all(color: _canvas, width: 1),
                               ),
                               child: Text(
                                 widget.unreadNotificationCount > 99
@@ -4620,7 +4649,7 @@ class _LinuxWindowControlState extends State<_LinuxWindowControl> {
                 size: const Size.square(14),
                 painter: _WindowControlPainter(
                   widget.icon,
-                  _hovered ? widget.hoverColor : const Color(0xFF24262A),
+                  _hovered ? widget.hoverColor : _surface,
                 ),
               ),
             ),
@@ -5080,28 +5109,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: const Color(0xFF24262A),
+      backgroundColor: const Color(0xFF181818),
       insetPadding: const EdgeInsets.all(24),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFF3A3E47)),
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: _border),
       ),
       child: SizedBox(
-        width: 920,
-        height: 680,
+        width: 1040,
+        height: 620,
         child: Column(
           children: [
             Container(
-              height: 68,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              color: const Color(0xFF2B2D31),
+              height: 58,
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              color: const Color(0xFF111111),
               child: Row(
                 children: [
-                  _MacWindowControls(
-                    onClose: () => Navigator.of(context).pop(),
-                  ),
-                  const SizedBox(width: 20),
                   Text(
                     appText('Settings'),
                     style: TextStyle(
@@ -5111,14 +5136,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    key: const ValueKey('settings-about-button'),
-                    tooltip: appText('About Sara'),
-                    onPressed: () => setState(() => _section = 3),
-                    icon: const Icon(LucideIcons300.circleAlert, size: 17),
-                    color: _muted,
-                  ),
-                  const SizedBox(width: 8),
                   IconButton(
                     tooltip: appText('Close settings'),
                     onPressed: () => Navigator.of(context).pop(),
@@ -5133,9 +5150,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               child: Row(
                 children: [
                   Container(
-                    width: 204,
-                    color: const Color(0xFF202225),
-                    padding: const EdgeInsets.fromLTRB(14, 20, 12, 4),
+                    width: 190,
+                    color: const Color(0xFF101010),
+                    padding: const EdgeInsets.fromLTRB(12, 18, 12, 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -5176,6 +5193,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           label: appText('Data'),
                           selected: _section == 2,
                           onTap: () => setState(() => _section = 2),
+                        ),
+                        const SizedBox(height: 5),
+                        _SettingsNavItem(
+                          key: const ValueKey('settings-nav-about'),
+                          icon: const Icon(LucideIcons300.circleAlert),
+                          label: appText('About'),
+                          selected: _section == 3,
+                          onTap: () => setState(() => _section = 3),
                         ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(39, 8, 0, 0),
@@ -5262,8 +5287,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   Expanded(
                     child: Container(
                       key: const ValueKey('settings-content-panel'),
-                      color: const Color(0xFF24262A),
-                      padding: const EdgeInsets.fromLTRB(26, 22, 26, 22),
+                      color: const Color(0xFF1A1A1A),
+                      padding: const EdgeInsets.fromLTRB(30, 22, 30, 22),
                       child: Align(
                         alignment: Alignment.topLeft,
                         child: switch (_section) {
@@ -5334,35 +5359,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _MacWindowControls extends StatelessWidget {
-  const _MacWindowControls({required this.onClose});
-
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    const colors = [Color(0xFFFF5F57), Color(0xFFFFBD2E), Color(0xFF28C840)];
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var index = 0; index < colors.length; index++) ...[
-          if (index > 0) const SizedBox(width: 8),
-          Material(
-            color: colors[index],
-            shape: const CircleBorder(),
-            child: InkWell(
-              key: ValueKey('mac-window-control-$index'),
-              onTap: index == 0 ? onClose : null,
-              customBorder: const CircleBorder(),
-              child: const SizedBox(width: 12, height: 12),
-            ),
-          ),
-        ],
-      ],
     );
   }
 }
@@ -5521,21 +5517,18 @@ class _SettingsNavItem extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: 44,
+          height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 11),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFF29364C) : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? const Color(0xFF3B5279) : Colors.transparent,
-            ),
+            color: selected ? const Color(0xFF3E3E3E) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
               IconTheme(
                 data: IconThemeData(
                   size: 18,
-                  color: selected ? const Color(0xFF91B2FF) : _muted,
+                  color: selected ? const Color(0xFFF2F2F2) : _muted,
                 ),
                 child: icon,
               ),
@@ -5545,7 +5538,7 @@ class _SettingsNavItem extends StatelessWidget {
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: selected ? const Color(0xFFB7CCFF) : _text,
+                    color: selected ? const Color(0xFFF2F2F2) : _text,
                     fontSize: 12.5,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
@@ -5570,9 +5563,9 @@ class _MacSettingsCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: const Color(0xFF292B30),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF393C42)),
+        color: const Color(0xFF222222),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _border),
       ),
       child: child,
     );
@@ -5621,13 +5614,13 @@ class _SettingsSectionHeader extends StatelessWidget {
             height: 48,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: const Color(0xFF29364C),
+              color: const Color(0xFF252525),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF435B83)),
+              border: Border.all(color: _border),
             ),
             child: Center(
               child: IconTheme(
-                data: IconThemeData(color: Color(0xFF91B2FF), size: iconSize),
+                data: IconThemeData(color: _accent, size: iconSize),
                 child: icon,
               ),
             ),
@@ -5711,7 +5704,7 @@ class _PersonalSettings extends StatelessWidget {
                     hintText: appText('Your name'),
                     prefixIcon: const Icon(LucideIcons300.userRound, size: 17),
                     filled: true,
-                    fillColor: const Color(0xFF22262D),
+                    fillColor: _surface,
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -5719,15 +5712,15 @@ class _PersonalSettings extends StatelessWidget {
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(11),
-                      borderSide: const BorderSide(color: Color(0xFF414957)),
+                      borderSide: const BorderSide(color: _border),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(11),
-                      borderSide: const BorderSide(color: Color(0xFF414957)),
+                      borderSide: const BorderSide(color: _border),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(11),
-                      borderSide: const BorderSide(color: _accent),
+                      borderSide: const BorderSide(color: _muted),
                     ),
                   ),
                   style: const TextStyle(color: _text, fontSize: 13),
@@ -5759,6 +5752,10 @@ class _PersonalSettings extends StatelessWidget {
                         label: Text(
                           appText(isSaving ? 'Saving...' : 'Save name'),
                         ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF414141),
+                          foregroundColor: _text,
+                        ),
                       ),
                     ),
                   ],
@@ -5776,7 +5773,7 @@ class _PersonalSettings extends StatelessWidget {
                     key: ValueKey('settings-language-icon'),
                     size: 28,
                   ),
-                  tint: Color(0xFF9AB7FF),
+                  tint: _accent,
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -5803,8 +5800,8 @@ class _PersonalSettings extends StatelessWidget {
                 CupertinoSlidingSegmentedControl<AppLanguage>(
                   key: const ValueKey('app-language-selector'),
                   groupValue: AppLanguageController.language.value,
-                  backgroundColor: const Color(0xFF252932),
-                  thumbColor: const Color(0xFF416BC5),
+                  backgroundColor: const Color(0xFF141414),
+                  thumbColor: const Color(0xFF3D3D3D),
                   padding: const EdgeInsets.all(3),
                   children: {
                     AppLanguage.english: Padding(
@@ -5904,34 +5901,41 @@ class _DataSettings extends StatelessWidget {
         ValueListenableBuilder<bool>(
           valueListenable: saraCameraActive,
           builder: (context, isCameraActive, _) => isCameraActive
-              ? Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _MacSettingsCard(
-                    child: Row(
-                      children: [
-                        const Icon(
-                          LucideIcons300.video,
-                          size: 18,
-                          color: Color(0xFFFF8585),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            appText('Sara is looking through the camera'),
-                            style: const TextStyle(color: _text, fontSize: 11),
+              ? Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            LucideIcons300.video,
+                            size: 18,
+                            color: Color(0xFFFF8585),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: onStopSaraCamera,
-                          child: Text(appText('Stop camera access')),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              appText('Sara is looking through the camera'),
+                              style: const TextStyle(
+                                color: _text,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: onStopSaraCamera,
+                            child: Text(appText('Stop camera access')),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const Divider(height: 1, color: _border),
+                  ],
                 )
               : const SizedBox.shrink(),
         ),
-        _MacSettingsCard(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(
             children: [
               Expanded(
@@ -5965,25 +5969,26 @@ class _DataSettings extends StatelessWidget {
                     : (enabled) => unawaited(onCameraChanged(enabled)),
                 thumbColor: WidgetStateProperty.resolveWith(
                   (states) => states.contains(WidgetState.selected)
-                      ? const Color(0xFFDCE4F5)
-                      : const Color(0xFFB4BAC7),
+                      ? const Color(0xFFF2F2F2)
+                      : const Color(0xFFBDBDBD),
                 ),
                 trackColor: WidgetStateProperty.resolveWith(
                   (states) => states.contains(WidgetState.selected)
-                      ? const Color(0xFF46536D)
-                      : const Color(0xFF414752),
+                      ? const Color(0xFF646464)
+                      : const Color(0xFF414141),
                 ),
                 trackOutlineColor: WidgetStateProperty.resolveWith(
                   (states) => states.contains(WidgetState.selected)
-                      ? const Color(0xFF46536D)
-                      : const Color(0xFF687080),
+                      ? const Color(0xFF646464)
+                      : const Color(0xFF606060),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        _MacSettingsCard(
+        const Divider(height: 1, color: _border),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(
             children: [
               Expanded(
@@ -6025,8 +6030,9 @@ class _DataSettings extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        _MacSettingsCard(
+        const Divider(height: 1, color: _border),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(
             children: [
               Expanded(
@@ -6050,13 +6056,17 @@ class _DataSettings extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              FilledButton(
+              OutlinedButton(
                 key: const ValueKey('clear-chat-button'),
                 onPressed: isBusy ? null : onClearChat,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFFF6B6B),
+                  side: const BorderSide(color: Color(0xFFFF6B6B)),
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const _TrashCanIcon(color: Color(0xFFFFE9E9), size: 17),
+                    const _TrashCanIcon(color: Color(0xFFFF6B6B), size: 17),
                     const SizedBox(width: 7),
                     Text(
                       appText(
@@ -6066,11 +6076,6 @@ class _DataSettings extends StatelessWidget {
                       ),
                     ),
                   ],
-                ),
-                style: FilledButton.styleFrom(
-                  foregroundColor: const Color(0xFFFFE9E9),
-                  backgroundColor: const Color(0xFF8F323A),
-                  side: const BorderSide(color: Color(0xFFB94A55)),
                 ),
               ),
             ],
@@ -6094,7 +6099,7 @@ class _AboutSettings extends StatelessWidget {
       children: [
         _SettingsSectionHeader(
           icon: const Icon(LucideIcons300.circleAlert),
-          title: appText('About Sara'),
+          title: appText('About'),
           subtitle: appText('Learn about Sara and get help.'),
         ),
         _MacSettingsCard(
@@ -6205,7 +6210,7 @@ class _BackupActionButton extends StatelessWidget {
     return Tooltip(
       message: label,
       child: Material(
-        color: isEnabled ? _surfaceRaised : const Color(0xFF252830),
+        color: isEnabled ? _surfaceRaised : const Color(0xFF252525),
         borderRadius: BorderRadius.circular(9),
         child: InkWell(
           onTap: onPressed,
@@ -6216,7 +6221,7 @@ class _BackupActionButton extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(9),
               border: Border.all(
-                color: isEnabled ? _border : const Color(0xFF30343C),
+                color: isEnabled ? _border : const Color(0xFF383838),
               ),
             ),
             child: Row(
@@ -6369,13 +6374,13 @@ class _ConfigurationHelpStep extends StatelessWidget {
             height: 22,
             alignment: Alignment.center,
             decoration: const BoxDecoration(
-              color: Color(0xFF29364C),
+              color: Color(0xFF3A3A3A),
               shape: BoxShape.circle,
             ),
             child: Text(
               number,
               style: const TextStyle(
-                color: Color(0xFF91B2FF),
+                color: Color(0xFFE0E0E0),
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -6483,7 +6488,7 @@ class _AiApiSettings extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2C3038),
+                      color: _surfaceRaised,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
@@ -6564,8 +6569,8 @@ class _AiApiSettings extends StatelessWidget {
                       appText(isSaving ? 'Saving...' : 'Add API key'),
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF416BC5),
-                      foregroundColor: Colors.white,
+                      backgroundColor: const Color(0xFF414141),
+                      foregroundColor: _text,
                       textStyle: const TextStyle(fontSize: 11.5),
                     ),
                   ),
@@ -6597,18 +6602,18 @@ class _AiApiSettings extends StatelessWidget {
                     onChanged: onWebSearchEnabledChanged,
                     thumbColor: WidgetStateProperty.resolveWith(
                       (states) => states.contains(WidgetState.selected)
-                          ? const Color(0xFFDCE4F5)
-                          : const Color(0xFFB4BAC7),
+                          ? const Color(0xFFF2F2F2)
+                          : const Color(0xFFBDBDBD),
                     ),
                     trackColor: WidgetStateProperty.resolveWith(
                       (states) => states.contains(WidgetState.selected)
-                          ? const Color(0xFF46536D)
-                          : const Color(0xFF414752),
+                          ? const Color(0xFF646464)
+                          : const Color(0xFF414141),
                     ),
                     trackOutlineColor: WidgetStateProperty.resolveWith(
                       (states) => states.contains(WidgetState.selected)
-                          ? const Color(0xFF46536D)
-                          : const Color(0xFF687080),
+                          ? const Color(0xFF646464)
+                          : const Color(0xFF606060),
                     ),
                   ),
                 ],
@@ -6694,8 +6699,8 @@ class _AiApiSettings extends StatelessWidget {
                     ),
                   ),
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF416BC5),
-                    foregroundColor: Colors.white,
+                    backgroundColor: const Color(0xFF414141),
+                    foregroundColor: _text,
                     textStyle: const TextStyle(fontSize: 11.5),
                   ),
                 ),
@@ -6731,16 +6736,16 @@ class _SettingsValueCard extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 104),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF222730),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFF394352)),
+        color: _surfaceRaised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: const Color(0xFF9AB7FF)),
+              Icon(icon, size: 20, color: _muted),
               const SizedBox(width: 9),
               Text(title, style: const TextStyle(color: _muted, fontSize: 11)),
               const Spacer(),
@@ -6789,17 +6794,13 @@ class _ApiKeyTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(8, 5, 5, 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF222730),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: const Color(0xFF394352)),
+        color: _surfaceRaised,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _border),
       ),
       child: Row(
         children: [
-          const Icon(
-            LucideIcons300.keyRound,
-            size: 18,
-            color: Color(0xFF9AB7FF),
-          ),
+          const Icon(LucideIcons300.keyRound, size: 18, color: _muted),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
@@ -6818,7 +6819,7 @@ class _ApiKeyTile extends StatelessWidget {
             constraints: const BoxConstraints.tightFor(width: 30, height: 30),
             padding: EdgeInsets.zero,
             style: IconButton.styleFrom(
-              backgroundColor: const Color(0xFF2B3039),
+              backgroundColor: const Color(0xFF3A3A3A),
               shape: const CircleBorder(),
             ),
           ),
@@ -6906,7 +6907,7 @@ InputDecoration _settingsInputDecoration({
     prefixIcon: prefixIcon,
     isDense: true,
     filled: true,
-    fillColor: _surfaceRaised,
+    fillColor: _surface,
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
@@ -6918,7 +6919,7 @@ InputDecoration _settingsInputDecoration({
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
-      borderSide: const BorderSide(color: _accent),
+      borderSide: const BorderSide(color: _muted),
     ),
   );
 }
@@ -7331,10 +7332,8 @@ class _ConversationView extends StatelessWidget {
               bottom: 8,
               child: Material(
                 key: const ValueKey('scroll-to-bottom-surface'),
-                color: const Color(0xFF20242B),
-                shape: const CircleBorder(
-                  side: BorderSide(color: Color(0xFF55565B)),
-                ),
+                color: _surface,
+                shape: const CircleBorder(side: BorderSide(color: _border)),
                 elevation: 1,
                 child: SizedBox(
                   width: 32,
@@ -7481,7 +7480,7 @@ class _TerminalActivityDisclosure extends StatelessWidget {
                   width: double.infinity,
                   constraints: const BoxConstraints(maxWidth: 760),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF202124),
+                    color: _surface,
                     border: Border.all(color: _border),
                     borderRadius: BorderRadius.circular(6),
                   ),
@@ -7680,16 +7679,17 @@ class _ClarificationDisclosure extends StatelessWidget {
   }
 }
 
-final _terminalCommandHighlightTheme = <String, TextStyle>{...atomOneDarkTheme}
-  ..['root'] = const TextStyle(
-    color: Color(0xFFC9D5E8),
-    backgroundColor: Colors.transparent,
-  )
-  ..['built_in'] = const TextStyle(
-    color: Color(0xFF61AFEF),
-    fontWeight: FontWeight.w600,
-  )
-  ..['variable'] = const TextStyle(color: Color(0xFFE5C07B));
+final _terminalCommandHighlightTheme =
+    <String, TextStyle>{..._monochromeCodeHighlightTheme}
+      ..['root'] = const TextStyle(
+        color: _text,
+        backgroundColor: Colors.transparent,
+      )
+      ..['built_in'] = const TextStyle(
+        color: _text,
+        fontWeight: FontWeight.w600,
+      )
+      ..['variable'] = const TextStyle(color: _muted);
 
 class _TerminalDisclosureArrow extends CustomPainter {
   const _TerminalDisclosureArrow({required this.expanded, required this.color});
@@ -7861,9 +7861,9 @@ class _TerminalCommandApprovalCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: const Color(0xFF20252E),
+        color: _surfaceRaised,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF3B4658)),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -7943,7 +7943,7 @@ class _TerminalCommandApprovalCard extends StatelessWidget {
                   TextSpan(
                     text: request.workingDirectory,
                     style: const TextStyle(
-                      color: Color(0xFF8DA8D8),
+                      color: _muted,
                       fontFamily: 'monospace',
                     ),
                   ),
@@ -7965,7 +7965,7 @@ class _TerminalCommandApprovalCard extends StatelessWidget {
                     output.isEmpty ? appText('Running command') : output,
                     key: const ValueKey('terminal-command-output'),
                     style: const TextStyle(
-                      color: Color(0xFFB8C6D9),
+                      color: _text,
                       fontFamily: 'monospace',
                       fontSize: 10,
                       height: 1.3,
@@ -8480,7 +8480,7 @@ class _MessageRowState extends State<_MessageRow> {
               key: ValueKey('send-edit-${widget.message.id}'),
               onPressed: canSend ? _sendEditedMessage : null,
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF536A96),
+                backgroundColor: const Color(0xFF414141),
                 foregroundColor: Colors.white,
                 minimumSize: const Size(58, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -9747,7 +9747,7 @@ class _CodeBlockState extends State<_CodeBlock> {
                 width: double.infinity,
                 height: height,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1D2129),
+                  color: _surface,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _border),
                 ),
@@ -9761,13 +9761,7 @@ class _CodeBlockState extends State<_CodeBlock> {
                       child: HighlightView(
                         widget.code,
                         language: normalizedLanguage,
-                        theme: {
-                          ...atomOneDarkTheme,
-                          'root': const TextStyle(
-                            color: Color(0xFFC9D5E8),
-                            backgroundColor: Colors.transparent,
-                          ),
-                        },
+                        theme: {..._monochromeCodeHighlightTheme},
                         padding: EdgeInsets.zero,
                         textStyle: const TextStyle(
                           fontFamily: 'monospace',
@@ -10441,7 +10435,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
                       height: height,
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1D2129),
+                        color: _surface,
                         border: Border.all(color: _border),
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -10581,7 +10575,7 @@ class _WelcomeView extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              color: const Color(0xFF263650),
+              color: const Color(0xFF303030),
               borderRadius: BorderRadius.circular(15),
             ),
             child: Image.asset(
@@ -11190,9 +11184,9 @@ class _ComposerState extends State<_Composer> {
                     child: Container(
                       key: const ValueKey('chat-composer'),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2A2B2F),
+                        color: _surfaceRaised,
                         borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: const Color(0xFF55565B)),
+                        border: Border.all(color: _border),
                       ),
                       padding: EdgeInsets.fromLTRB(
                         12,
@@ -11382,18 +11376,18 @@ class _ComposerState extends State<_Composer> {
                                     onPressed: _submitMessage,
                                     style: FilledButton.styleFrom(
                                       backgroundColor: canSubmit
-                                          ? const Color(0xFF3D70D8)
-                                          : const Color(0xFF3A4B6A),
+                                          ? const Color(0xFFF2F2F2)
+                                          : const Color(0xFF3A3A3A),
                                       foregroundColor: canSubmit
-                                          ? const Color(0xFFE7EEFF)
-                                          : const Color(0xFFA9B8D3),
+                                          ? const Color(0xFF111111)
+                                          : _muted,
                                       padding: EdgeInsets.zero,
                                       minimumSize: Size.zero,
                                       elevation: 0,
                                       shadowColor: Colors.transparent,
                                       side: BorderSide(
                                         color: canSubmit
-                                            ? const Color(0xFF6388CB)
+                                            ? const Color(0xFFF2F2F2)
                                             : Colors.transparent,
                                         width: canSubmit ? 0.25 : 0,
                                       ),
@@ -11458,7 +11452,7 @@ class _ComposerMode extends StatelessWidget {
     return Tooltip(
       message: label,
       child: Material(
-        color: selected ? const Color(0xFF263650) : _surfaceRaised,
+        color: selected ? const Color(0xFF454545) : _surfaceRaised,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           onTap: onTap,
@@ -11468,18 +11462,18 @@ class _ComposerMode extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: selected ? _accent : const Color(0xFF3B4351),
+                color: selected ? const Color(0xFF646464) : _border,
               ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 18, color: selected ? _accent : _text),
+                Icon(icon, size: 18, color: _text),
                 const SizedBox(width: 6),
                 Text(
                   label,
                   style: TextStyle(
-                    color: selected ? _accent : _text,
+                    color: _text,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
@@ -11536,7 +11530,7 @@ class _EmojiPickerState extends State<_EmojiPicker> {
     final width = math.min(348.0, MediaQuery.sizeOf(context).width - 32);
     final choices = _filteredChoices;
     return Material(
-      color: const Color(0xFF25272C),
+      color: _surfaceRaised,
       borderRadius: BorderRadius.circular(16),
       elevation: 16,
       child: Container(
@@ -11544,9 +11538,9 @@ class _EmojiPickerState extends State<_EmojiPicker> {
         width: width,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: const Color(0xFF25272C),
+          color: _surfaceRaised,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF4A4D55)),
+          border: Border.all(color: _border),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -11576,7 +11570,7 @@ class _EmojiPickerState extends State<_EmojiPicker> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: _accent),
+                    borderSide: const BorderSide(color: _muted),
                   ),
                 ),
               ),
@@ -11814,9 +11808,9 @@ class _QuickReactionCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF25272C),
+      color: _surfaceRaised,
       elevation: 12,
-      shape: const StadiumBorder(side: BorderSide(color: Color(0xFF4A4D55))),
+      shape: const StadiumBorder(side: BorderSide(color: _border)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
@@ -11833,7 +11827,7 @@ class _QuickReactionCapsule extends StatelessWidget {
                   height: 34,
                   decoration: BoxDecoration(
                     color: selectedReaction == reaction
-                        ? const Color(0xFF3B4351)
+                        ? const Color(0xFF4A4A4A)
                         : Colors.transparent,
                     shape: BoxShape.circle,
                   ),
@@ -12151,7 +12145,7 @@ class _AttachmentGridState extends State<_AttachmentGrid> {
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: Material(
-              color: const Color(0xFF1D2129),
+              color: _surface,
               child: InkWell(
                 key: ValueKey('preview-attachment-${attachment.id}'),
                 onTap: exists ? () => widget.onPreview?.call(attachment) : null,
@@ -12291,7 +12285,7 @@ class _AttachmentFileTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isVideo = attachment.mimeType.startsWith('video/');
     return Container(
-      color: const Color(0xFF1D2129),
+      color: _surface,
       alignment: Alignment.center,
       child: missing
           ? const Icon(
@@ -12380,11 +12374,11 @@ class _VideoAttachmentTile extends StatelessWidget {
             fit: BoxFit.cover,
             errorBuilder: (context, error, stackTrace) {
               debugPrint('Unable to display video thumbnail: $error');
-              return const ColoredBox(color: Color(0xFF1D2129));
+              return const ColoredBox(color: _surface);
             },
           )
         else
-          const ColoredBox(color: Color(0xFF1D2129)),
+          const ColoredBox(color: _surface),
         const Center(
           child: Icon(
             LucideIcons300.circlePlay,
@@ -12413,9 +12407,9 @@ class _ComposerFileAttachmentTile extends StatelessWidget {
     return Container(
       key: ValueKey('attachment-file-tile$extension'),
       decoration: BoxDecoration(
-        color: const Color(0xFF303135),
+        color: _surfaceRaised,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF414247), width: 0.7),
+        border: Border.all(color: _border, width: 0.7),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(
@@ -12424,7 +12418,7 @@ class _ComposerFileAttachmentTile extends StatelessWidget {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: const Color(0xFF42444A),
+              color: _border,
               borderRadius: BorderRadius.circular(8),
             ),
             alignment: Alignment.center,
@@ -12827,7 +12821,7 @@ class _CameraCaptureDialogState extends State<_CameraCaptureDialog> {
         decoration: BoxDecoration(
           color: const Color(0xFF101113),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFF55565B), width: 1.2),
+          border: Border.all(color: _border, width: 1.2),
           boxShadow: const [
             BoxShadow(
               color: Color(0x66000000),
@@ -12963,7 +12957,7 @@ class _AttachmentMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF202124),
+      color: _surface,
       borderRadius: BorderRadius.circular(18),
       child: Container(
         key: const ValueKey('attachment-menu'),
@@ -13154,7 +13148,7 @@ class _BranchNavigationButton extends StatelessWidget {
             size: const Size.square(18),
             painter: _BranchArrowPainter(
               direction: direction,
-              color: onPressed == null ? const Color(0xFF59616E) : _muted,
+              color: onPressed == null ? const Color(0xFF606060) : _muted,
             ),
           ),
         ),
