@@ -26,6 +26,31 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:zxing_lib/src/barcode_format.dart';
 import 'package:zxing_lib/src/qrcode/qrcode_writer.dart';
 
+http.Response _completedSseResponse(String body) {
+  final lines = body.split('\n');
+  for (var index = lines.length - 1; index >= 0; index--) {
+    final line = lines[index];
+    if (!line.startsWith('data:')) continue;
+    final event = jsonDecode(line.substring(5).trimLeft());
+    final candidates = event is Map<String, dynamic>
+        ? event['candidates']
+        : null;
+    if (candidates is List && candidates.isNotEmpty) {
+      final candidate = candidates.first;
+      if (candidate is Map<String, dynamic>) {
+        candidate['finishReason'] ??= 'STOP';
+        lines[index] = 'data: ${jsonEncode(event)}';
+      }
+    }
+    break;
+  }
+  return http.Response(
+    lines.join('\n'),
+    200,
+    headers: {'content-type': 'text/event-stream'},
+  );
+}
+
 void main() {
   test(
     'attachments are copied to persistent Sara storage and expire',
@@ -235,10 +260,8 @@ void main() {
             expect(branchContext['previous_alternative_ai_replies'], [
               {'role': 'model', 'content': 'Earlier alternative'},
             ]);
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"text":"New reply"}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }),
         );
@@ -274,11 +297,9 @@ void main() {
         client: MockClient((request) async {
           expect(request.url.path, contains(':streamGenerateContent'));
           expect(request.url.queryParameters['alt'], 'sse');
-          return http.Response(
+          return _completedSseResponse(
             'data: {"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}\n\n'
             'data: {"candidates":[{"content":{"parts":[{"text":" there"}]}}]}\n\n',
-            200,
-            headers: {'content-type': 'text/event-stream'},
           );
         }),
       );
@@ -289,6 +310,82 @@ void main() {
       );
       expect(updates, ['Hello', 'Hello there']);
     });
+
+    test('rejects incomplete or output-limited Gemini streams', () async {
+      for (final finishReason in <String?>[null, 'MAX_TOKENS']) {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final config = _MemoryAiConfigStore()
+          ..apiKeys = ['stream-key']
+          ..values['ai_model'] = 'gemini-3.5-flash-lite';
+        final updates = <String>[];
+        final service = GeminiReplyService(
+          configStore: config,
+          preferences: preferences,
+          client: MockClient((request) async {
+            final candidate = {
+              if (finishReason != null) 'finishReason': finishReason,
+              'content': {
+                'parts': [
+                  {'text': 'Web em'},
+                ],
+              },
+            };
+            return http.Response(
+              'data: ${jsonEncode({
+                'candidates': [candidate],
+              })}\n\n',
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }),
+        );
+
+        await expectLater(
+          service.generateReply([_userMessage], onText: updates.add),
+          throwsA(isA<AllGeminiApiKeysFailedException>()),
+        );
+        expect(updates, ['Web em', '']);
+      }
+    });
+
+    test(
+      'retries incomplete streams without resetting the visible reply',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final config = _MemoryAiConfigStore()
+          ..apiKeys = ['partial-key', 'retry-key']
+          ..values['ai_model'] = 'gemini-3.5-flash-lite';
+        final attemptedKeys = <String>[];
+        final updates = <String>[];
+        final service = GeminiReplyService(
+          configStore: config,
+          preferences: preferences,
+          client: MockClient((request) async {
+            final key = request.headers['x-goog-api-key']!;
+            attemptedKeys.add(key);
+            if (key == 'partial-key') {
+              return http.Response(
+                'data: {"candidates":[{"content":{"parts":[{"text":"Web em"}]}}]}\n\n',
+                200,
+                headers: {'content-type': 'text/event-stream'},
+              );
+            }
+            return _completedSseResponse(
+              'data: {"candidates":[{"content":{"parts":[{"text":"Complete answer."}]}}]}\n\n',
+            );
+          }),
+        );
+
+        expect(
+          await service.generateReply([_userMessage], onText: updates.add),
+          'Complete answer.',
+        );
+        expect(attemptedKeys, ['partial-key', 'retry-key']);
+        expect(updates, ['Web em', 'Complete answer.']);
+      },
+    );
 
     test('converts HTML-formatted replies to Markdown before returning', () async {
       SharedPreferences.setMockInitialValues({});
@@ -324,11 +421,7 @@ void main() {
               },
             ],
           });
-          return http.Response(
-            'data: $event\n\n',
-            200,
-            headers: {'content-type': 'text/event-stream'},
-          );
+          return _completedSseResponse('data: $event\n\n');
         }),
       );
 
@@ -398,7 +491,7 @@ void main() {
           );
 
           if (requests == 1) {
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"functionCall":'
               '{"name":"ask_user_clarification","args":'
               '{"questions":['
@@ -406,8 +499,6 @@ void main() {
               '"options":["Android","iOS","Both"]},'
               '{"question":"Which operating system do you use?",'
               '"options":["Linux","Windows","macOS"]}]}}}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }
 
@@ -438,10 +529,8 @@ void main() {
               'answers': ['Android', 'Linux'],
             },
           );
-          return http.Response(
+          return _completedSseResponse(
             'data: {"candidates":[{"content":{"parts":[{"text":"Thanks, got it."}]}}]}\n\n',
-            200,
-            headers: {'content-type': 'text/event-stream'},
           );
         }),
       );
@@ -540,11 +629,9 @@ void main() {
           expect(searchDescription, contains('3D assets'));
           expect(searchDescription, contains('if none match'));
           if (geminiRequests == 1) {
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"functionCall":'
               '{"name":"search_web","args":{"query":"recent topic"}}}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }
 
@@ -553,10 +640,8 @@ void main() {
               contents.last['parts'][0]['functionResponse'];
           expect(functionResponse['name'], 'search_web');
           expect(functionResponse['response']['results'], hasLength(3));
-          return http.Response(
+          return _completedSseResponse(
             'data: {"candidates":[{"content":{"parts":[{"text":"The answer is supported."}]}}]}\n\n',
-            200,
-            headers: {'content-type': 'text/event-stream'},
           );
         }),
       );
@@ -608,11 +693,9 @@ void main() {
             contains('optional sara_look_through_camera'),
           );
           if (requests == 1) {
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"functionCall":'
               '{"name":"sara_look_through_camera","args":{}}}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }
 
@@ -628,10 +711,8 @@ void main() {
             'mimeType': 'image/jpeg',
             'data': '/9j/2Q==',
           });
-          return http.Response(
+          return _completedSseResponse(
             'data: {"candidates":[{"content":{"parts":[{"text":"Kelihatannya terang."}]}}]}\n\n',
-            200,
-            headers: {'content-type': 'text/event-stream'},
           );
         }),
       );
@@ -687,13 +768,11 @@ void main() {
             expect(instructions, contains('chain dependent steps with &&'));
             expect(instructions, contains('verification steps'));
             if (requests == 1) {
-              return http.Response(
+              return _completedSseResponse(
                 'data: {"candidates":[{"content":{"parts":[{"functionCall":'
                 '{"name":"request_terminal_command","args":'
                 '{"command":"printf terminal-ok",'
                 '"workingDirectory":"$workingDirectory"}}}]}}]}\n\n',
-                200,
-                headers: {'content-type': 'text/event-stream'},
               );
             }
             final contents = body['contents'] as List;
@@ -703,10 +782,8 @@ void main() {
               toolResponse.first['functionResponse']['response']['stdout'],
               'terminal-ok',
             );
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"text":"The command worked."}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }),
         );
@@ -783,16 +860,10 @@ void main() {
                   },
                 ],
               });
-              return http.Response(
-                'data: $body\n\n',
-                200,
-                headers: {'content-type': 'text/event-stream'},
-              );
+              return _completedSseResponse('data: $body\n\n');
             }
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"text":"Done."}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }),
         );
@@ -845,10 +916,8 @@ void main() {
             final conversationJson = jsonEncode(body['contents']);
             expect(conversationJson, isNot(contains(privateCommand)));
             expect(conversationJson, isNot(contains(privateOutput)));
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"text":"Okay."}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }),
         );
@@ -911,36 +980,57 @@ void main() {
             expect(
               instructions,
               contains(
-                'Use this established voice consistently; do not analyze or imitate',
+                'teman ngobrol yang akrab dengan suara dan sudut pandang',
+              ),
+            );
+            expect(
+              instructions,
+              contains('Untuk pengguna ini, pakai "gua/lu"'),
+            );
+            expect(
+              instructions,
+              contains(
+                'Jangan sekadar mencerminkan atau menyenangkan pengguna',
+              ),
+            );
+            expect(
+              instructions,
+              contains('berbeda pendapat dengan alasan, menolak dengan jelas'),
+            );
+            expect(
+              instructions,
+              contains('sesekali bagikan pengamatan sampingan'),
+            );
+            expect(
+              instructions,
+              contains(
+                'boleh terdengar sedang low-energy atau lelah sebagai ekspresi persona',
+              ),
+            );
+            expect(
+              instructions,
+              contains('akui dan perbaiki jika memang salah'),
+            );
+            expect(
+              instructions,
+              contains('jika masih berbeda pendapat, jelaskan alasannya'),
+            );
+            expect(
+              instructions,
+              contains(
+                'tanggapi beberapa poin utamanya, bukan hanya klaim yang paling mudah disetujui',
               ),
             );
             expect(
               instructions,
               contains(
-                'For this user, use "gua/lu", not "gue/lo" or "aku/kamu"',
+                'jangan membalas argumen panjang dengan satu kalimat setuju',
               ),
             );
             expect(
               instructions,
-              contains('never say "Ada yang bisa dibantu hari ini?"'),
+              contains('Akhiri jawaban dengan gagasan dan kalimat yang utuh'),
             );
-            expect(
-              instructions,
-              contains('not to a fixed "always brief" rule'),
-            );
-            expect(
-              instructions,
-              contains(
-                'parentheses are strictly for side-thoughts or deep explanations',
-              ),
-            );
-            expect(instructions, contains('NEVER add a period after it'));
-            expect(
-              instructions,
-              contains('NEVER use hyphens or dashes as stylistic connectors'),
-            );
-            expect(instructions, contains('do not assume it is a joke'));
-            expect(instructions, contains('do not be combative or defensive'));
             expect(
               instructions,
               contains(
@@ -1195,12 +1285,10 @@ void main() {
                 ),
                 isTrue,
               );
-              return http.Response(
+              return _completedSseResponse(
                 'data: {"candidates":[{"content":{"parts":[{"functionCall":'
                 '{"name":"read_uploaded_attachment","args":'
                 '{"attachmentId":"earlier-image"}}}]}}]}\n\n',
-                200,
-                headers: {'content-type': 'text/event-stream'},
               );
             }
 
@@ -1215,11 +1303,9 @@ void main() {
               'data': base64Encode(bytes),
             });
             expect(request.body, isNot(contains(attachmentPath)));
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":'
               '[{"text":"It is a picture."}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }),
         );
@@ -1269,12 +1355,10 @@ void main() {
             requests++;
             if (requests == 1) {
               expect(body['tools'], isNotNull);
-              return http.Response(
+              return _completedSseResponse(
                 'data: {"candidates":[{"content":{"parts":[{"functionCall":'
                 '{"name":"send_uploaded_media","args":{"attachmentIds":'
                 '["media-1"]}}}]}}]}\n\n',
-                200,
-                headers: {'content-type': 'text/event-stream'},
               );
             }
             final contents = body['contents'] as List;
@@ -1345,10 +1429,8 @@ void main() {
           preferences: preferences,
           client: MockClient((request) async {
             requestBody = jsonDecode(request.body) as Map<String, dynamic>;
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"text":"No file"}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }),
         );
@@ -1406,12 +1488,10 @@ void main() {
               ),
               isTrue,
             );
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"functionCall":'
               '{"name":"scan_image_barcode","args":'
               '{"attachmentId":"barcode-image"}}}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }
           final contents = body['contents'] as List;
@@ -1419,11 +1499,9 @@ void main() {
               contents[2]['parts'][0]['functionResponse']['response'];
           expect(toolResponse['found'], isTrue);
           expect(toolResponse['barcode'], 'qrCode: scan me');
-          return http.Response(
+          return _completedSseResponse(
             'data: {"candidates":[{"content":{"parts":'
             '[{"text":"The QR code says scan me."}]}}]}\n\n',
-            200,
-            headers: {'content-type': 'text/event-stream'},
           );
         }),
       );
@@ -1771,10 +1849,8 @@ void main() {
           }
           if (request.url.path.endsWith(':streamGenerateContent')) {
             chatRequest = jsonDecode(request.body) as Map<String, dynamic>;
-            return http.Response(
+            return _completedSseResponse(
               'data: {"candidates":[{"content":{"parts":[{"text":"I remember the blue notebook."}]}}]}\n\n',
-              200,
-              headers: {'content-type': 'text/event-stream'},
             );
           }
           if (request.url.path.endsWith(':generateContent')) {
@@ -1844,7 +1920,7 @@ void main() {
           ((chatRequest!['systemInstruction'] as Map)['parts'] as List)
                   .single['text']
               as String;
-      expect(replyInstructions, contains('optional, fallible signals'));
+      expect(replyInstructions, contains('optional, fallible hypotheses'));
       expect(replyInstructions, contains('at most one open thread'));
       expect(replyInstructions, contains('instead of derailing the reply'));
       expect(
@@ -1999,7 +2075,7 @@ void main() {
                     'parts': [
                       {
                         'text':
-                            'Summary follows:\n```json\n{"title":"Topic","summary":"Three exchanges summarized.","intent":"Continue the topic.","open_threads":["shared_interest: User is curious about unusual sky phenomena."],"memories":[{"kind":"habit","key":"plans_with_notes","content":"Often uses notes to plan ideas.","confidence":0.8,"source_message_ids":["batch-user-0","batch-user-2"],"expires_in_days":null},{"kind":"wellbeing","key":"current_state","content":"Had a hard day recently.","confidence":0.7,"source_message_ids":["unknown-id","batch-user-1"],"expires_in_days":14.0}],"resolved_memories":[{"kind":"follow_up","key":"choose_notebook_size"}],"proactive_message":null,"proactive_confidence":0}\n```\n',
+                            'Summary follows:\n```json\n{"title":"Topic","summary":"Three exchanges summarized.","intent":"Continue the topic.","open_threads":["shared_interest: User is curious about unusual sky phenomena."],"interaction_read":"The latest exchange was playful, but the user then corrected Sara directly.","reply_nuance":"Acknowledge the correction without turning the moment into a formal apology.","optional_topic_lead":"The user has shown sustained curiosity about unusual sky phenomena.","memories":[{"kind":"habit","key":"plans_with_notes","content":"Often uses notes to plan ideas.","confidence":0.8,"source_message_ids":["batch-user-0","batch-user-2"],"expires_in_days":null},{"kind":"wellbeing","key":"current_state","content":"Had a hard day recently.","confidence":0.7,"source_message_ids":["unknown-id","batch-user-1"],"expires_in_days":14.0}],"resolved_memories":[{"kind":"follow_up","key":"choose_notebook_size"}],"proactive_message":null,"proactive_confidence":0}\n```\n',
                       },
                     ],
                   },
@@ -2046,12 +2122,17 @@ void main() {
               as Map;
       final thinkerInstructions =
           ((thinkerBody!['systemInstruction'] as Map)['parts'] as List)
-                  .single['text']
-              as String;
+              .whereType<Map>()
+              .map((part) => part['text'])
+              .whereType<String>()
+              .join('\n');
       expect(thinkerInstructions, contains('unfinished user story'));
       expect(thinkerInstructions, contains('sustained curiosity'));
       expect(thinkerInstructions, contains('optional conversational leads'));
       expect(thinkerInstructions, contains('not unsolicited messages'));
+      expect(thinkerInstructions, contains('"interaction_read"'));
+      expect(thinkerInstructions, contains('"reply_nuance"'));
+      expect(thinkerInstructions, contains('"optional_topic_lead"'));
       expect(
         thinkerInstructions,
         contains('if unclear, set intent to an empty string'),
@@ -2081,6 +2162,38 @@ void main() {
       expect(savedTopic.backgroundState['open_threads'], [
         'shared_interest: User is curious about unusual sky phenomena.',
       ]);
+      expect(
+        savedTopic.backgroundState.containsKey('interaction_read'),
+        isFalse,
+      );
+      final nextUser = ChatMessage(
+        id: 'after-batch-user',
+        role: 'user',
+        content: 'Let’s continue.',
+        timestamp: '2026-01-01 10:02:00',
+        createdAtUtc: 24,
+      );
+      final readyHandoff = service.takeReadyHandoff([
+        for (final exchange in exchanges) ...[exchange.$1, exchange.$2],
+        nextUser,
+      ]);
+      expect(readyHandoff, isNotNull);
+      expect(readyHandoff!.interactionRead, contains('playful'));
+      expect(readyHandoff.replyNuance, contains('correction'));
+      expect(readyHandoff.optionalTopicLead, contains('sky phenomena'));
+      final handoffJson = readyHandoff.toJson();
+      expect(
+        handoffJson,
+        containsPair('interaction_read', readyHandoff.interactionRead),
+      );
+      expect(
+        handoffJson,
+        containsPair('reply_nuance', readyHandoff.replyNuance),
+      );
+      expect(
+        handoffJson,
+        containsPair('optional_topic_lead', readyHandoff.optionalTopicLead),
+      );
     });
 
     test('reports truncated Gemini memory responses explicitly', () async {

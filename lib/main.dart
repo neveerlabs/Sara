@@ -148,6 +148,7 @@ const _border = Color(0xFF363636);
 const _muted = Color(0xFFA6A6A6);
 const _text = Color(0xFFF2F2F2);
 const _accent = Color(0xFFD6D6D6);
+const _messageNavigatorAccent = Color(0xFF679EFE);
 const _githubInsertions = Color(0xFF81B88B);
 const _githubDeletions = Color(0xFFC74E39);
 const _githubChanges = Color(0xFFD7BA7D);
@@ -690,6 +691,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _conversationListKey = GlobalKey();
   final _composerKey = GlobalKey<_ComposerState>();
   final List<ChatMessage> _messages = [];
+  final Map<String, GlobalKey> _userMessageRowKeys = {};
   final Map<String, ChatMessage> _repliesNeedingSave = {};
   final Set<String> _messagesNeedingOnlySave = {};
   final Map<String, String> _retryErrors = {};
@@ -733,6 +735,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _hasStreamedReply = false;
   bool _showScrollToBottom = false;
   bool _followLatestDuringStreaming = true;
+  String? _activeNavigatorMessageId;
   String? _searchResultsMessageId;
   String? _regeneratingMessageId;
   String? _regeneratingUserMessageId;
@@ -901,7 +904,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ..clear()
           ..addAll(terminalActivities);
         _isSettlingInitialHistory = history.isNotEmpty;
-        _showScrollToBottom = false;
         _isLoadingHistory = false;
       });
       if (replyService is GeminiReplyService) {
@@ -2181,6 +2183,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
         return;
       }
+      if (visibleRunes.isNotEmpty &&
+          !text.startsWith(String.fromCharCodes(visibleRunes))) {
+        typewriterTimer?.cancel();
+        typewriterTimer = null;
+        visibleRunes.clear();
+        updateStreamedMessage('');
+      }
       pendingRunes = text.runes.toList(growable: false);
       typewriterTimer ??= Timer.periodic(const Duration(milliseconds: 60), (
         timer,
@@ -2587,7 +2596,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (revealHistoryAfterSettle && _isSettlingInitialHistory) {
         setState(() {
           _isSettlingInitialHistory = false;
-          _showScrollToBottom = false;
         });
       }
       _handleScroll();
@@ -2595,23 +2603,150 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _handleScroll() {
-    if (_isLoadingHistory || _isSettlingInitialHistory) {
-      if (_showScrollToBottom && mounted) {
-        setState(() => _showScrollToBottom = false);
-      }
-      return;
-    }
     if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    final shouldShow = position.extentAfter > 80;
-    if (_showScrollToBottom != shouldShow && mounted) {
-      setState(() => _showScrollToBottom = shouldShow);
+    final shouldShowScrollToBottom =
+        !_isLoadingHistory &&
+        !_isSettlingInitialHistory &&
+        _scrollController.position.extentAfter > 80;
+    final activeMessageId = _activeUserMessageAtViewport();
+    final nextActiveMessageId = activeMessageId ?? _activeNavigatorMessageId;
+    if ((_showScrollToBottom != shouldShowScrollToBottom ||
+            _activeNavigatorMessageId != nextActiveMessageId) &&
+        mounted) {
+      setState(() {
+        _showScrollToBottom = shouldShowScrollToBottom;
+        _activeNavigatorMessageId = nextActiveMessageId;
+      });
     }
+  }
+
+  String? _activeUserMessageAtViewport() {
+    final viewport = _conversationListKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return null;
+    final viewportRect = viewport.localToGlobal(Offset.zero) & viewport.size;
+    String? activeMessageId;
+    var closestDistance = double.infinity;
+    for (final entry in _userMessageRowKeys.entries) {
+      final row = entry.value.currentContext?.findRenderObject();
+      if (row is! RenderBox || !row.hasSize) continue;
+      final rowTop = row.localToGlobal(Offset.zero).dy;
+      final rowBottom = rowTop + row.size.height;
+      if (rowBottom <= viewportRect.top || rowTop >= viewportRect.bottom) {
+        continue;
+      }
+      final distance = ((rowTop + rowBottom) / 2 - viewportRect.center.dy)
+          .abs();
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        activeMessageId = entry.key;
+      }
+    }
+    return activeMessageId;
   }
 
   void _handleUserScroll() {
     if (!_scrollController.hasClients) return;
     _followLatestDuringStreaming = _scrollController.position.extentAfter <= 80;
+  }
+
+  Future<void> _scrollToUserMessage(
+    String messageId,
+    List<ChatMessage> visibleMessages,
+  ) async {
+    final targetIndex = visibleMessages.indexWhere(
+      (message) => message.id == messageId,
+    );
+    if (targetIndex < 0 || !_scrollController.hasClients) return;
+    final targetKey = _userMessageRowKeys[messageId];
+    if (targetKey == null) return;
+
+    for (var attempt = 0; attempt < 6; attempt++) {
+      final targetContext = targetKey.currentContext;
+      if (targetContext != null) {
+        await Scrollable.ensureVisible(
+          targetContext,
+          alignment: 0.45,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeInOutCubic,
+        );
+        _handleScroll();
+        return;
+      }
+      if (!_scrollController.hasClients) return;
+
+      final position = _scrollController.position;
+      final viewportObject = _conversationListKey.currentContext
+          ?.findRenderObject();
+      final viewportCenter =
+          viewportObject is RenderBox && viewportObject.hasSize
+          ? viewportObject.localToGlobal(Offset.zero).dy +
+                viewportObject.size.height * 0.45
+          : 0.0;
+      final renderedRows = <(int, double)>[];
+      for (var index = 0; index < visibleMessages.length; index++) {
+        final message = visibleMessages[index];
+        if (message.role != 'user') continue;
+        final row = _userMessageRowKeys[message.id]?.currentContext
+            ?.findRenderObject();
+        if (row is! RenderBox || !row.hasSize) continue;
+        renderedRows.add((
+          index,
+          row.localToGlobal(Offset.zero).dy + row.size.height / 2,
+        ));
+      }
+
+      double estimatedOffset;
+      if (renderedRows.isEmpty) {
+        estimatedOffset =
+            position.maxScrollExtent *
+            targetIndex /
+            math.max(1, visibleMessages.length - 1);
+      } else {
+        var totalStride = 0.0;
+        var strideSamples = 0;
+        for (var index = 1; index < renderedRows.length; index++) {
+          final previous = renderedRows[index - 1];
+          final current = renderedRows[index];
+          totalStride +=
+              (current.$2 - previous.$2) / (current.$1 - previous.$1);
+          strideSamples++;
+        }
+        final averageStride = strideSamples == 0
+            ? position.maxScrollExtent / math.max(1, visibleMessages.length - 1)
+            : totalStride / strideSamples;
+        final anchor = renderedRows.reduce(
+          (best, row) =>
+              (row.$1 - targetIndex).abs() < (best.$1 - targetIndex).abs()
+              ? row
+              : best,
+        );
+        estimatedOffset =
+            position.pixels +
+            (targetIndex - anchor.$1) * averageStride +
+            anchor.$2 -
+            viewportCenter;
+      }
+
+      await _scrollController.animateTo(
+        estimatedOffset.clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+
+    final targetContext = targetKey.currentContext;
+    if (targetContext != null && _scrollController.hasClients) {
+      await Scrollable.ensureVisible(
+        targetContext,
+        alignment: 0.45,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeInOutCubic,
+      );
+      _handleScroll();
+    }
   }
 
   bool _pointerIsWithin(BuildContext? targetContext, Offset globalPosition) {
@@ -3103,6 +3238,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ];
       }
     }
+    final visibleUserMessageIds = <String>{};
+    for (var index = 0; index < visibleMessages.length; index++) {
+      final message = visibleMessages[index];
+      if (message.role == 'user') {
+        visibleUserMessageIds.add(message.id);
+      }
+    }
+    _userMessageRowKeys.removeWhere(
+      (messageId, _) => !visibleUserMessageIds.contains(messageId),
+    );
+    for (final messageId in visibleUserMessageIds) {
+      _userMessageRowKeys.putIfAbsent(messageId, GlobalKey.new);
+    }
     ChatMessage? selectedSearchMessage;
     for (final message in visibleMessages) {
       if (message.id == _searchResultsMessageId) {
@@ -3137,6 +3285,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ]),
         builder: (context, _) => _ConversationView(
           messages: visibleMessages,
+          userMessageRowKeys: _userMessageRowKeys,
           attachmentStorage:
               widget.attachmentStorage ?? _defaultAttachmentStorage,
           linkPreviewService: _linkPreviewService,
@@ -3166,6 +3315,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           onToggleSpeech: _toggleSpeech,
           showScrollToBottom: _showScrollToBottom,
           onScrollToBottom: _scrollToLatest,
+          activeNavigatorMessageId: _activeNavigatorMessageId,
+          onNavigateToMessage: (messageId) =>
+              _scrollToUserMessage(messageId, visibleMessages),
           onScrollMetricsChanged: _handleScroll,
           onUserScroll: _handleUserScroll,
           onShowSearchResults: (messageId) => setState(() {
@@ -7099,6 +7251,7 @@ _ClarificationSummary? _completedClarificationSummary(
 class _ConversationView extends StatelessWidget {
   const _ConversationView({
     required this.messages,
+    required this.userMessageRowKeys,
     required this.attachmentStorage,
     required this.linkPreviewService,
     required this.onOpenLink,
@@ -7126,6 +7279,8 @@ class _ConversationView extends StatelessWidget {
     required this.onToggleSpeech,
     required this.showScrollToBottom,
     required this.onScrollToBottom,
+    required this.activeNavigatorMessageId,
+    required this.onNavigateToMessage,
     required this.onScrollMetricsChanged,
     required this.onUserScroll,
     required this.onShowSearchResults,
@@ -7134,6 +7289,7 @@ class _ConversationView extends StatelessWidget {
   });
 
   final List<ChatMessage> messages;
+  final Map<String, GlobalKey> userMessageRowKeys;
   final AttachmentStorage attachmentStorage;
   final LinkPreviewService linkPreviewService;
   final Future<void> Function(String href) onOpenLink;
@@ -7178,6 +7334,8 @@ class _ConversationView extends StatelessWidget {
   final Future<void> Function(String messageId, String text) onToggleSpeech;
   final bool showScrollToBottom;
   final VoidCallback onScrollToBottom;
+  final String? activeNavigatorMessageId;
+  final ValueChanged<String> onNavigateToMessage;
   final VoidCallback onScrollMetricsChanged;
   final VoidCallback onUserScroll;
   final ValueChanged<String> onShowSearchResults;
@@ -7191,138 +7349,161 @@ class _ConversationView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final navigableUserMessages = <ChatMessage>[];
+    for (var index = 0; index < messages.length; index++) {
+      if (messages[index].role == 'user' &&
+          !_isCompletedClarificationPair(messages, index)) {
+        navigableUserMessages.add(messages[index]);
+      }
+    }
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
         children: [
-          Scrollbar(
-            controller: scrollController,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                if (notification is UserScrollNotification ||
-                    (notification is ScrollUpdateNotification &&
-                        notification.dragDetails != null)) {
-                  onUserScroll();
-                }
+          NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification is ScrollUpdateNotification) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  onScrollMetricsChanged();
+                });
+              }
+              if (notification is UserScrollNotification ||
+                  (notification is ScrollUpdateNotification &&
+                      notification.dragDetails != null)) {
+                onUserScroll();
+              }
+              return false;
+            },
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  onScrollMetricsChanged();
+                });
                 return false;
               },
-              child: NotificationListener<ScrollMetricsNotification>(
-                onNotification: (_) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    onScrollMetricsChanged();
-                  });
-                  return false;
-                },
-                child: ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(
-                    context,
-                  ).copyWith(scrollbars: false),
-                  child: ListView.builder(
-                    key: conversationListKey,
-                    controller: scrollController,
-                    padding: const EdgeInsets.fromLTRB(0, 42, 0, 24),
-                    itemCount: messages.length + (showReplyIndicator ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == messages.length) {
-                        return Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 760),
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 24),
-                              child: _ThinkingIndicator(),
-                            ),
-                          ),
-                        );
-                      }
-                      final message = messages[index];
-                      if (_isCompletedClarificationPair(messages, index)) {
-                        return const SizedBox.shrink();
-                      }
-                      final clarificationAnswer =
-                          message.clarification != null &&
-                              index + 1 < messages.length &&
-                              messages[index + 1].role == 'user' &&
-                              messages[index + 1].parentMessageId == message.id
-                          ? messages[index + 1].content
-                          : null;
-                      final feedbackUserMessageId = _previousUserMessageId(
-                        index,
-                      );
-                      final hasUserParent =
-                          message.role == 'model' &&
-                          index > 0 &&
-                          messages[index - 1].role == 'user';
-                      final canReactToMessage =
-                          message.role == 'model' &&
-                          feedbackUserMessageId != null;
-                      final clarificationSummary =
-                          _clarificationSummaryForReply(messages, index);
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(scrollbars: false),
+                child: ListView.builder(
+                  key: conversationListKey,
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(0, 42, 0, 24),
+                  itemCount: messages.length + (showReplyIndicator ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (index == messages.length) {
                       return Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 760),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: _MessageRow(
-                              key: ValueKey(message.id),
-                              message: message,
-                              attachmentStorage: attachmentStorage,
-                              clarificationSummary: clarificationSummary,
-                              displayUserContent:
-                                  _clarificationAnswerForDisplay(
-                                    message,
-                                    index == 0 ? null : messages[index - 1],
-                                  ),
-                              linkPreviewService: linkPreviewService,
-                              onOpenLink: onOpenLink,
-                              clarificationAnswer: clarificationAnswer,
-                              clarificationEnabled:
-                                  !isSending && clarificationAnswer == null,
-                              onAnswerClarification: onAnswerClarification,
-                              onSubmitClarification: onSubmitClarification,
-                              retryError: retryErrors[message.id],
-                              onRetry: () => onRetryMessage(message.id),
-                              retryEnabled: !isSending,
-                              onDelete: () => onDeleteMessage(message.id),
-                              deleteEnabled: !isSending,
-                              onEditMessage: onEditMessage,
-                              onProactiveModeChanged: onProactiveModeChanged,
-                              editEnabled: !isSending,
-                              branch: messageBranches[message.id],
-                              onActivateBranch: onActivateBranch,
-                              onRegenerate: () =>
-                                  onRegenerateMessage(message.id),
-                              regenerateEnabled: !isSending && hasUserParent,
-                              attachments:
-                                  attachmentsByMessage[message.id] ??
-                                  const <ChatAttachment>[],
-                              terminalActivities:
-                                  terminalActivitiesByResponse[message.id] ??
-                                  const <TerminalCommandHistoryEntry>[],
-                              isActiveReply:
-                                  activeReplyResponseMessageId == message.id,
-                              feedbackUserMessageId: feedbackUserMessageId,
-                              feedbackRating: assistantFeedback[message.id],
-                              feedbackEnabled: !isSending && hasUserParent,
-                              reactionEnabled: !isSending && canReactToMessage,
-                              onSetFeedback: onSetAssistantFeedback,
-                              reaction: assistantReactions[message.id],
-                              onSetReaction: onSetAssistantReaction,
-                              isSpeechPlaying: speakingMessageId == message.id,
-                              isSpeechLoading:
-                                  loadingSpeechMessageId == message.id,
-                              onToggleSpeech: () =>
-                                  onToggleSpeech(message.id, message.content),
-                              onShowSearchResults: () =>
-                                  onShowSearchResults(message.id),
-                            ),
+                            padding: EdgeInsets.symmetric(horizontal: 24),
+                            child: _ThinkingIndicator(),
                           ),
                         ),
                       );
-                    },
-                  ),
+                    }
+                    final message = messages[index];
+                    if (_isCompletedClarificationPair(messages, index)) {
+                      return const SizedBox.shrink();
+                    }
+                    final clarificationAnswer =
+                        message.clarification != null &&
+                            index + 1 < messages.length &&
+                            messages[index + 1].role == 'user' &&
+                            messages[index + 1].parentMessageId == message.id
+                        ? messages[index + 1].content
+                        : null;
+                    final feedbackUserMessageId = _previousUserMessageId(index);
+                    final hasUserParent =
+                        message.role == 'model' &&
+                        index > 0 &&
+                        messages[index - 1].role == 'user';
+                    final canReactToMessage =
+                        message.role == 'model' &&
+                        feedbackUserMessageId != null;
+                    final clarificationSummary = _clarificationSummaryForReply(
+                      messages,
+                      index,
+                    );
+                    return Center(
+                      key: message.role == 'user'
+                          ? userMessageRowKeys[message.id]
+                          : null,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: _MessageRow(
+                            key: ValueKey(message.id),
+                            message: message,
+                            attachmentStorage: attachmentStorage,
+                            clarificationSummary: clarificationSummary,
+                            displayUserContent: _clarificationAnswerForDisplay(
+                              message,
+                              index == 0 ? null : messages[index - 1],
+                            ),
+                            linkPreviewService: linkPreviewService,
+                            onOpenLink: onOpenLink,
+                            clarificationAnswer: clarificationAnswer,
+                            clarificationEnabled:
+                                !isSending && clarificationAnswer == null,
+                            onAnswerClarification: onAnswerClarification,
+                            onSubmitClarification: onSubmitClarification,
+                            retryError: retryErrors[message.id],
+                            onRetry: () => onRetryMessage(message.id),
+                            retryEnabled: !isSending,
+                            onDelete: () => onDeleteMessage(message.id),
+                            deleteEnabled: !isSending,
+                            onEditMessage: onEditMessage,
+                            onProactiveModeChanged: onProactiveModeChanged,
+                            editEnabled: !isSending,
+                            branch: messageBranches[message.id],
+                            onActivateBranch: onActivateBranch,
+                            onRegenerate: () => onRegenerateMessage(message.id),
+                            regenerateEnabled: !isSending && hasUserParent,
+                            attachments:
+                                attachmentsByMessage[message.id] ??
+                                const <ChatAttachment>[],
+                            terminalActivities:
+                                terminalActivitiesByResponse[message.id] ??
+                                const <TerminalCommandHistoryEntry>[],
+                            isActiveReply:
+                                activeReplyResponseMessageId == message.id,
+                            feedbackUserMessageId: feedbackUserMessageId,
+                            feedbackRating: assistantFeedback[message.id],
+                            feedbackEnabled: !isSending && hasUserParent,
+                            reactionEnabled: !isSending && canReactToMessage,
+                            onSetFeedback: onSetAssistantFeedback,
+                            reaction: assistantReactions[message.id],
+                            onSetReaction: onSetAssistantReaction,
+                            isSpeechPlaying: speakingMessageId == message.id,
+                            isSpeechLoading:
+                                loadingSpeechMessageId == message.id,
+                            onToggleSpeech: () =>
+                                onToggleSpeech(message.id, message.content),
+                            onShowSearchResults: () =>
+                                onShowSearchResults(message.id),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
           ),
+          if (navigableUserMessages.isNotEmpty)
+            Positioned(
+              top: 0,
+              right: 12,
+              bottom: 0,
+              child: Center(
+                child: _UserMessageRail(
+                  messages: navigableUserMessages,
+                  activeMessageId: activeNavigatorMessageId,
+                  onNavigateToMessage: onNavigateToMessage,
+                ),
+              ),
+            ),
           if (showScrollToBottom)
             Positioned(
               right: ((constraints.maxWidth - 760) / 2).clamp(
@@ -8019,6 +8200,510 @@ class _TerminalCommandApprovalCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _UserMessageRail extends StatefulWidget {
+  const _UserMessageRail({
+    required this.messages,
+    required this.activeMessageId,
+    required this.onNavigateToMessage,
+  });
+
+  final List<ChatMessage> messages;
+  final String? activeMessageId;
+  final ValueChanged<String> onNavigateToMessage;
+
+  @override
+  State<_UserMessageRail> createState() => _UserMessageRailState();
+}
+
+class _UserMessageRailState extends State<_UserMessageRail>
+    with SingleTickerProviderStateMixin {
+  static const _maximumVisibleMarkers = 13;
+  static const _markerExtent = 22.0;
+  static const _markerStepDuration = Duration(milliseconds: 32);
+  static const _markerScrollDuration = Duration(milliseconds: 220);
+
+  Timer? _markerTimer;
+  late final AnimationController _railScrollController;
+  int _displayIndex = 0;
+  int _targetIndex = 0;
+  int _windowStart = 0;
+  int? _recenterTargetStart;
+  String? _hoveredMessageId;
+  bool _isPointerOverPanel = false;
+  int _visibleCount = _maximumVisibleMarkers;
+
+  @override
+  void initState() {
+    super.initState();
+    _railScrollController =
+        AnimationController(vsync: this, duration: _markerScrollDuration)
+          ..addListener(() {
+            if (mounted) setState(() {});
+          })
+          ..addStatusListener(_handleRailScrollStatus);
+    _targetIndex = _indexOfActiveMessage();
+    _displayIndex = _targetIndex;
+    _windowStart = _centeredWindowStart(_displayIndex, _visibleCount);
+  }
+
+  @override
+  void didUpdateWidget(covariant _UserMessageRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final activeIndex = _indexOfActiveMessage();
+    if (activeIndex >= 0) _targetIndex = activeIndex;
+    _displayIndex = _displayIndex.clamp(0, widget.messages.length - 1);
+    _windowStart = _windowStart.clamp(
+      0,
+      math.max(0, widget.messages.length - _visibleCount),
+    );
+    if (oldWidget.activeMessageId != widget.activeMessageId) {
+      _startMarkerMotion();
+    }
+  }
+
+  @override
+  void dispose() {
+    _markerTimer?.cancel();
+    _railScrollController.dispose();
+    super.dispose();
+  }
+
+  int _indexOfActiveMessage() {
+    final index = widget.messages.indexWhere(
+      (message) => message.id == widget.activeMessageId,
+    );
+    return index < 0 ? widget.messages.length - 1 : index;
+  }
+
+  int _centeredWindowStart(int activeIndex, int visibleCount) {
+    final maximumStart = math.max(0, widget.messages.length - visibleCount);
+    return (activeIndex - visibleCount ~/ 2).clamp(0, maximumStart);
+  }
+
+  void _setHoveredMessage(String messageId, bool isHovered) {
+    if (isHovered) {
+      if (_hoveredMessageId != messageId) {
+        setState(() {
+          _hoveredMessageId = messageId;
+        });
+      }
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isPointerOverPanel || _hoveredMessageId != messageId) {
+        return;
+      }
+      setState(() {
+        _hoveredMessageId = null;
+      });
+    });
+  }
+
+  void _setPanelHover(bool isHovered) {
+    _isPointerOverPanel = isHovered;
+    if (!isHovered) _dismissPanel();
+  }
+
+  void _dismissPanel() {
+    _isPointerOverPanel = false;
+    if (_hoveredMessageId == null) return;
+    setState(() {
+      _hoveredMessageId = null;
+    });
+  }
+
+  void _navigateToMessage(String messageId) {
+    _isPointerOverPanel = false;
+    setState(() {
+      _hoveredMessageId = null;
+    });
+    widget.onNavigateToMessage(messageId);
+  }
+
+  void _scrollPanel(double delta, double markerExtent) {
+    if (delta == 0 || widget.messages.length <= _visibleCount) return;
+    if (_railScrollController.isAnimating && _recenterTargetStart != null) {
+      final currentStart =
+          _windowStart +
+          (_recenterTargetStart! - _windowStart) * _railScrollController.value;
+      _windowStart = currentStart.round().clamp(
+        0,
+        math.max(0, widget.messages.length - _visibleCount),
+      );
+      _recenterTargetStart = null;
+      _railScrollController.stop();
+      _railScrollController.reset();
+    }
+
+    final steps = math.max(1, (delta.abs() / markerExtent).round());
+    final targetStart = (_windowStart + (delta > 0 ? steps : -steps))
+        .clamp(0, math.max(0, widget.messages.length - _visibleCount))
+        .toInt();
+    if (targetStart == _windowStart) return;
+    _markerTimer?.cancel();
+    _markerTimer = null;
+    _targetIndex = _displayIndex;
+    setState(() {
+      _recenterTargetStart = targetStart;
+    });
+    _railScrollController.forward(from: 0);
+  }
+
+  Widget _buildMarkerLine(int index, int displayedIndex) {
+    final message = widget.messages[index];
+    final highlighted =
+        index == displayedIndex || message.id == _hoveredMessageId;
+    return KeyedSubtree(
+      key: index == displayedIndex
+          ? const ValueKey('user-message-active-marker')
+          : null,
+      child: AnimatedContainer(
+        key: ValueKey('user-message-marker-${message.id}'),
+        duration: _markerStepDuration,
+        curve: Curves.easeOut,
+        width: highlighted ? 14 : 7,
+        height: highlighted ? 4 : 2,
+        decoration: BoxDecoration(
+          color: highlighted
+              ? _messageNavigatorAccent
+              : const Color(0xFF4F4F50),
+          borderRadius: BorderRadius.circular(3),
+          boxShadow: highlighted
+              ? [
+                  BoxShadow(
+                    color: _messageNavigatorAccent.withValues(alpha: 0.5),
+                    blurRadius: 7,
+                    spreadRadius: 0.5,
+                  ),
+                ]
+              : null,
+        ),
+      ),
+    );
+  }
+
+  void _startMarkerMotion() {
+    if ((_targetIndex == _displayIndex && _recenterTargetStart == null) ||
+        _markerTimer != null) {
+      return;
+    }
+    _markerTimer = Timer.periodic(_markerStepDuration, (timer) {
+      if (!mounted || widget.messages.isEmpty) {
+        timer.cancel();
+        _markerTimer = null;
+        return;
+      }
+      if (_displayIndex == _targetIndex && _recenterTargetStart == null) {
+        timer.cancel();
+        _markerTimer = null;
+        return;
+      }
+      if (_recenterTargetStart != null) return;
+      final nextDisplayIndex =
+          _displayIndex + (_targetIndex > _displayIndex ? 1 : -1);
+      if (nextDisplayIndex < _windowStart ||
+          nextDisplayIndex >= _windowStart + _visibleCount) {
+        final targetStart = _centeredWindowStart(_displayIndex, _visibleCount);
+        if (targetStart != _windowStart) {
+          setState(() {
+            _recenterTargetStart = targetStart;
+          });
+          _railScrollController.forward(from: 0);
+          return;
+        }
+      }
+      setState(() {
+        _displayIndex = nextDisplayIndex;
+      });
+      if (_displayIndex == _targetIndex && _recenterTargetStart == null) {
+        timer.cancel();
+        _markerTimer = null;
+      }
+    });
+  }
+
+  void _handleRailScrollStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    final targetStart = _recenterTargetStart;
+    if (targetStart == null) return;
+    setState(() {
+      _windowStart = targetStart;
+      _recenterTargetStart = null;
+    });
+    _railScrollController.reset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableHeight = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 640.0;
+        final visibleCount = math.max(
+          1,
+          math.min(
+            math.min(_maximumVisibleMarkers, widget.messages.length),
+            (availableHeight / _markerExtent).floor(),
+          ),
+        );
+        final markerHeight = math.min(
+          availableHeight,
+          visibleCount * _markerExtent,
+        );
+        _visibleCount = visibleCount;
+        _windowStart = _windowStart.clamp(
+          0,
+          math.max(0, widget.messages.length - visibleCount),
+        );
+        final markerExtent = markerHeight / visibleCount;
+        final displayedIndex = _displayIndex.clamp(
+          0,
+          widget.messages.length - 1,
+        );
+        final recenterTargetStart = _recenterTargetStart;
+        final windowScrollOffset = recenterTargetStart == null
+            ? 0.0
+            : (recenterTargetStart - _windowStart) *
+                  _railScrollController.value;
+        final firstMarkerIndex = math.min(
+          _windowStart,
+          recenterTargetStart ?? _windowStart,
+        );
+        final lastMarkerIndex = math.min(
+          widget.messages.length,
+          math.max(_windowStart, recenterTargetStart ?? _windowStart) +
+              visibleCount,
+        );
+        return SizedBox(
+          key: const ValueKey('user-message-marker-rail'),
+          width: 250,
+          height: markerHeight,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              if (_hoveredMessageId != null)
+                Positioned(
+                  right: 0,
+                  width: 240,
+                  top: -8,
+                  height: markerHeight + 16,
+                  child: Listener(
+                    onPointerSignal: (event) {
+                      if (event is PointerScrollEvent) {
+                        _scrollPanel(event.scrollDelta.dy, markerExtent);
+                      }
+                    },
+                    child: MouseRegion(
+                      onEnter: (_) => _setPanelHover(true),
+                      onExit: (_) => _setPanelHover(false),
+                      onHover: (event) {
+                        final panelBounds = RRect.fromRectAndRadius(
+                          Rect.fromLTWH(0, 0, 240, markerHeight + 16),
+                          const Radius.circular(16),
+                        );
+                        if (!panelBounds.contains(event.localPosition)) {
+                          _dismissPanel();
+                        }
+                      },
+                      child: Container(
+                        key: const ValueKey('user-message-summary-panel'),
+                        decoration: BoxDecoration(
+                          color: _surfaceRaised,
+                          border: Border.all(color: _border),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(15),
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            children: [
+                              for (
+                                var index = firstMarkerIndex;
+                                index < lastMarkerIndex;
+                                index++
+                              )
+                                Positioned(
+                                  key: ValueKey(
+                                    'user-message-preview-row-${widget.messages[index].id}',
+                                  ),
+                                  left: 0,
+                                  right: 0,
+                                  top:
+                                      8 +
+                                      (index -
+                                              _windowStart -
+                                              windowScrollOffset) *
+                                          markerExtent,
+                                  height: markerExtent,
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    onEnter: (_) => _setHoveredMessage(
+                                      widget.messages[index].id,
+                                      true,
+                                    ),
+                                    onExit: (_) => _setHoveredMessage(
+                                      widget.messages[index].id,
+                                      false,
+                                    ),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _navigateToMessage(
+                                        widget.messages[index].id,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(left: 8),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                widget.messages[index].content
+                                                        .trim()
+                                                        .replaceAll(
+                                                          RegExp(r'\s+'),
+                                                          ' ',
+                                                        )
+                                                        .isEmpty
+                                                    ? appText('Attachment')
+                                                    : widget
+                                                          .messages[index]
+                                                          .content
+                                                          .trim()
+                                                          .replaceAll(
+                                                            RegExp(r'\s+'),
+                                                            ' ',
+                                                          ),
+                                                key: ValueKey(
+                                                  'user-message-preview-text-${widget.messages[index].id}',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color:
+                                                      index == displayedIndex ||
+                                                          widget
+                                                                  .messages[index]
+                                                                  .id ==
+                                                              _hoveredMessageId
+                                                      ? _messageNavigatorAccent
+                                                      : _muted,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            SizedBox(
+                                              width: 18,
+                                              child: Center(
+                                                child: _buildMarkerLine(
+                                                  index,
+                                                  displayedIndex,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_hoveredMessageId == null)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  width: 18,
+                  child: ClipRect(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (
+                          var index = firstMarkerIndex;
+                          index < lastMarkerIndex;
+                          index++
+                        )
+                          Positioned(
+                            key: ValueKey(
+                              'user-message-marker-position-${widget.messages[index].id}',
+                            ),
+                            left: 0,
+                            right: 0,
+                            top:
+                                (index - _windowStart - windowScrollOffset) *
+                                markerExtent,
+                            height: markerExtent,
+                            child: MouseRegion(
+                              key: ValueKey(
+                                'user-message-marker-hover-${widget.messages[index].id}',
+                              ),
+                              cursor: SystemMouseCursors.click,
+                              onEnter: (_) => _setHoveredMessage(
+                                widget.messages[index].id,
+                                true,
+                              ),
+                              onExit: (_) => _setHoveredMessage(
+                                widget.messages[index].id,
+                                false,
+                              ),
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _navigateToMessage(
+                                  widget.messages[index].id,
+                                ),
+                                child: SizedBox.expand(
+                                  child: Center(
+                                    child: _buildMarkerLine(
+                                      index,
+                                      displayedIndex,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScrollDownIconPainter extends CustomPainter {
+  const _ScrollDownIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = _text
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final path = Path()
+      ..moveTo(size.width / 2, 2)
+      ..lineTo(size.width / 2, size.height - 2)
+      ..moveTo(size.width / 2 - 4, size.height - 6)
+      ..lineTo(size.width / 2, size.height - 2)
+      ..lineTo(size.width / 2 + 4, size.height - 6);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ScrollDownIconPainter oldDelegate) => false;
 }
 
 class _ThinkingIndicator extends StatelessWidget {
@@ -13239,26 +13924,4 @@ class _FeedbackThumbFillPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FeedbackThumbFillPainter oldDelegate) =>
       oldDelegate.direction != direction;
-}
-
-class _ScrollDownIconPainter extends CustomPainter {
-  const _ScrollDownIconPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 2.4
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..style = PaintingStyle.stroke;
-    final chevron = Path()
-      ..moveTo(size.width * 0.2, size.height * 0.38)
-      ..lineTo(size.width * 0.5, size.height * 0.68)
-      ..lineTo(size.width * 0.8, size.height * 0.38);
-    canvas.drawPath(chevron, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ScrollDownIconPainter oldDelegate) => false;
 }

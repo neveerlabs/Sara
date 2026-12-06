@@ -2618,63 +2618,24 @@ void main() {
 
     final initialList = tester.widget<ListView>(find.byType(ListView).first);
     expect(initialList.controller!.position.extentAfter, lessThanOrEqualTo(1));
+    expect(find.byKey(const ValueKey('user-message-navigator')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('user-message-marker-rail')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('scroll-to-bottom-button')), findsNothing);
     await tester.drag(find.byType(ListView).first, const Offset(0, 360));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-button')),
-      findsOneWidget,
+    final scrollToBottomButton = find.byKey(
+      const ValueKey('scroll-to-bottom-button'),
     );
-    final scrollButton = find.byKey(const ValueKey('scroll-to-bottom-button'));
-    expect(find.byType(Scrollbar), findsOneWidget);
-    expect(tester.getSize(scrollButton), const Size(32, 32));
-    final scrollButtonRect = tester.getRect(scrollButton);
-    final scrollButtonShape =
-        tester
-                .widget<Material>(
-                  find.byKey(const ValueKey('scroll-to-bottom-surface')),
-                )
-                .shape!
-            as CircleBorder;
-    final composerRect = tester.getRect(
-      find.byKey(const ValueKey('chat-composer')),
-    );
-    expect(
-      (scrollButtonRect.right - composerRect.right).abs(),
-      lessThanOrEqualTo(2),
-    );
-    expect(scrollButtonRect.bottom, lessThan(composerRect.top));
-    expect(composerRect.top - scrollButtonRect.bottom, closeTo(8, 1));
-    expect(scrollButtonShape.side.color, const Color(0xFF363636));
-    expect(composerRect.top - scrollButtonRect.bottom, lessThanOrEqualTo(12));
-    expect(find.byKey(const ValueKey('scroll-to-bottom-icon')), findsOneWidget);
-    expect(
-      tester
-          .widget<CustomPaint>(
-            find.byKey(const ValueKey('scroll-to-bottom-icon')),
-          )
-          .painter,
-      isA<CustomPainter>(),
-    );
-    expect(
-      tester
-          .widget<CustomPaint>(
-            find.byKey(const ValueKey('scroll-to-bottom-icon')),
-          )
-          .size,
-      const Size(17, 17),
-    );
-
-    await tester.tap(scrollButton);
+    expect(scrollToBottomButton, findsOneWidget);
+    expect(initialList.controller!.position.extentBefore, greaterThan(0));
+    expect(find.byType(Scrollbar), findsNothing);
+    await tester.tap(scrollToBottomButton);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('scroll-to-bottom-button')), findsNothing);
-
-    await tester.drag(find.byType(ListView).first, const Offset(0, 360));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('scroll-to-bottom-button')),
-      findsOneWidget,
-    );
+    expect(initialList.controller!.position.extentAfter, lessThanOrEqualTo(1));
+    expect(scrollToBottomButton, findsNothing);
     await tester.enterText(find.byType(TextField), 'new message');
     await tester.pump();
     await tester.tap(find.byIcon(LucideIcons300.arrowUp));
@@ -2684,6 +2645,250 @@ void main() {
     final position = listView.controller!.position;
     expect(position.extentAfter, lessThanOrEqualTo(1));
     expect(find.byKey(const ValueKey('scroll-to-bottom-button')), findsNothing);
+  });
+
+  testWidgets('message markers track large conversation scrolls', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final messageStore = _MemoryMessageStore()
+      ..messages.addAll(
+        List.generate(
+          80,
+          (index) => ChatMessage(
+            id: 'rail-scroll-$index',
+            role: index.isEven ? 'user' : 'model',
+            content: 'Message $index ${'Conversation detail. ' * 14}',
+            timestamp: 'today',
+            createdAtUtc: index,
+          ),
+        ),
+      );
+    await tester.pumpWidget(
+      _testApp(messageStore: messageStore, replyService: _FakeReplyService()),
+    );
+    await tester.pumpAndSettle();
+
+    final conversationFinder = find.byType(ListView).first;
+    final conversationController = tester
+        .widget<ListView>(conversationFinder)
+        .controller!;
+    final railFinder = find.byKey(const ValueKey('user-message-marker-rail'));
+    final activeMarkerFinder = find.byKey(
+      const ValueKey('user-message-active-marker'),
+    );
+    expect(tester.getSize(railFinder).height, closeTo(13 * 22, 0.5));
+    expect(
+      find.descendant(of: railFinder, matching: find.byType(AnimatedContainer)),
+      findsNWidgets(13),
+    );
+    expect(
+      find.byKey(const ValueKey('user-message-summary-panel')),
+      findsNothing,
+    );
+    expect(find.byType(Scrollbar), findsNothing);
+    final activeTopAtLatest = tester.getTopLeft(activeMarkerFinder).dy;
+
+    Map<Key, double> markerPositions() {
+      final markers = tester.widgetList<AnimatedContainer>(
+        find.descendant(
+          of: railFinder,
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      return {
+        for (final marker in markers)
+          if (marker.key != null)
+            marker.key!: tester.getTopLeft(find.byKey(marker.key!)).dy,
+      };
+    }
+
+    conversationController.jumpTo(
+      conversationController.position.minScrollExtent,
+    );
+    await tester.pump();
+    final upwardPositions = <double>[];
+    var upwardRailScrolled = false;
+    var previousUpwardMarkers = markerPositions();
+    for (var index = 0; index < 40; index++) {
+      await tester.pump(const Duration(milliseconds: 32));
+      upwardPositions.add(tester.getTopLeft(activeMarkerFinder).dy);
+      final currentMarkers = markerPositions();
+      for (final entry in currentMarkers.entries) {
+        final previousTop = previousUpwardMarkers[entry.key];
+        if (previousTop != null && (entry.value - previousTop).abs() > 1) {
+          upwardRailScrolled = true;
+        }
+      }
+      previousUpwardMarkers = currentMarkers;
+    }
+    expect(upwardPositions.last, lessThan(activeTopAtLatest));
+    expect(upwardRailScrolled, isTrue);
+    expect(
+      List.generate(upwardPositions.length - 1, (index) {
+        return upwardPositions[index + 1] - upwardPositions[index];
+      }).any((delta) => delta.abs() > 5),
+      isTrue,
+    );
+    expect(
+      List.generate(upwardPositions.length - 1, (index) {
+        return upwardPositions[index + 1] - upwardPositions[index];
+      }).every((delta) => delta.abs() < 30),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+
+    conversationController.jumpTo(
+      conversationController.position.maxScrollExtent,
+    );
+    await tester.pump();
+    final downwardPositions = <double>[];
+    var downwardRailScrolled = false;
+    var previousDownwardMarkers = markerPositions();
+    for (var index = 0; index < 40; index++) {
+      await tester.pump(const Duration(milliseconds: 32));
+      downwardPositions.add(tester.getTopLeft(activeMarkerFinder).dy);
+      final currentMarkers = markerPositions();
+      for (final entry in currentMarkers.entries) {
+        final previousTop = previousDownwardMarkers[entry.key];
+        if (previousTop != null && (entry.value - previousTop).abs() > 1) {
+          downwardRailScrolled = true;
+        }
+      }
+      previousDownwardMarkers = currentMarkers;
+    }
+    expect(downwardPositions.last, isNot(closeTo(upwardPositions.last, 2)));
+    expect(downwardRailScrolled, isTrue);
+    expect(
+      List.generate(downwardPositions.length - 1, (index) {
+        return downwardPositions[index + 1] - downwardPositions[index];
+      }).any((delta) => delta.abs() > 5),
+      isTrue,
+    );
+    expect(
+      List.generate(downwardPositions.length - 1, (index) {
+        return downwardPositions[index + 1] - downwardPositions[index];
+      }).every((delta) => delta.abs() < 30),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Scrollbar), findsNothing);
+  });
+
+  testWidgets('message summary panel scrolls with the shared marker lines', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final messageStore = _MemoryMessageStore()
+      ..messages.addAll(
+        List.generate(
+          80,
+          (index) => ChatMessage(
+            id: 'summary-scroll-$index',
+            role: index.isEven ? 'user' : 'model',
+            content: 'Message $index ${'Conversation detail. ' * 14}',
+            timestamp: 'today',
+            createdAtUtc: index,
+          ),
+        ),
+      );
+    await tester.pumpWidget(
+      _testApp(messageStore: messageStore, replyService: _FakeReplyService()),
+    );
+    await tester.pumpAndSettle();
+
+    final conversationFinder = find.byType(ListView).first;
+    final railFinder = find.byKey(const ValueKey('user-message-marker-rail'));
+    final hoverTarget = find.byKey(
+      const ValueKey('user-message-marker-hover-summary-scroll-54'),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(hoverTarget));
+    await mouse.moveTo(tester.getCenter(hoverTarget));
+    await tester.pump();
+
+    final summaryPanel = find.byKey(
+      const ValueKey('user-message-summary-panel'),
+    );
+    expect(tester.getSize(summaryPanel), const Size(240, 302));
+    expect(
+      find.descendant(of: summaryPanel, matching: find.byType(Text)),
+      findsNWidgets(13),
+    );
+    expect(
+      find.byKey(const ValueKey('user-message-marker-summary-scroll-54')),
+      findsOneWidget,
+    );
+    final marker54 = find.byKey(
+      const ValueKey('user-message-marker-summary-scroll-54'),
+    );
+    final marker54TopBefore = tester.getTopLeft(marker54).dy;
+
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(summaryPanel),
+        scrollDelta: const Offset(0, -44),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('user-message-preview-row-summary-scroll-78')),
+      findsNothing,
+    );
+    final earlierSummaryRow = find.byKey(
+      const ValueKey('user-message-preview-row-summary-scroll-50'),
+    );
+    expect(earlierSummaryRow, findsOneWidget);
+    expect(tester.getTopLeft(marker54).dy, isNot(marker54TopBefore));
+    expect(
+      find.descendant(of: railFinder, matching: find.byType(AnimatedContainer)),
+      findsNWidgets(13),
+    );
+    expect(find.byType(Scrollbar), findsNothing);
+
+    await tester.tap(earlierSummaryRow);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getRect(conversationFinder)
+          .overlaps(
+            tester.getRect(find.byKey(const ValueKey('summary-scroll-50'))),
+          ),
+      isTrue,
+    );
+
+    final visibleMarker = find.byKey(
+      const ValueKey('user-message-active-marker'),
+    );
+    await mouse.moveTo(tester.getCenter(visibleMarker));
+    await tester.pump();
+    expect(summaryPanel, findsOneWidget);
+
+    final panelRect = tester.getRect(summaryPanel);
+    await mouse.moveTo(Offset(panelRect.left + 2, panelRect.center.dy));
+    await tester.pump();
+    expect(summaryPanel, findsOneWidget);
+
+    await mouse.moveTo(Offset(panelRect.left - 1, panelRect.center.dy));
+    await tester.pump();
+    expect(summaryPanel, findsNothing);
+
+    await mouse.moveTo(tester.getCenter(visibleMarker));
+    await tester.pump();
+    expect(summaryPanel, findsOneWidget);
+
+    await mouse.moveTo(Offset(panelRect.left + 2, panelRect.top + 2));
+    await tester.pump();
+    expect(summaryPanel, findsNothing);
   });
 
   testWidgets('conversation scroll responds across main body beside messages', (
@@ -4090,6 +4295,54 @@ void main() {
       tester.widgetList<MarkdownBody>(find.byType(MarkdownBody)).last.data,
       'A streamed answer.',
     );
+  });
+
+  testWidgets('retrying a partial stream does not restart thinking indicator', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final textUpdates = StreamController<String>();
+    addTearDown(() async {
+      if (!textUpdates.isClosed) await textUpdates.close();
+    });
+    final replyService = _FakeReplyService(
+      reply: 'A complete answer.',
+      streamedTexts: textUpdates.stream,
+    );
+    await tester.pumpWidget(
+      _testApp(messageStore: _MemoryMessageStore(), replyService: replyService),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('submit-message-button')));
+    await tester.pump();
+    expect(find.text('Thinking...'), findsOneWidget);
+
+    textUpdates.add('Web em');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('Thinking...'), findsNothing);
+    expect(
+      tester.widgetList<MarkdownBody>(find.byType(MarkdownBody)).last.data,
+      'Web em',
+    );
+
+    textUpdates.add('A complete answer.');
+    await tester.pump();
+    expect(find.text('Thinking...'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 120));
+    textUpdates.close();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widgetList<MarkdownBody>(find.byType(MarkdownBody)).last.data,
+      'A complete answer.',
+    );
+    expect(find.text('Thinking...'), findsNothing);
   });
 
   testWidgets('Vent blocks replies only while active', (tester) async {
@@ -6110,6 +6363,7 @@ class _FakeReplyService implements AiReplyService {
     this.error,
     this.reply = 'Hai juga!',
     this.replyGate,
+    this.streamedTexts,
     this.responseAttachments = const [],
     this.clarification,
   });
@@ -6117,6 +6371,7 @@ class _FakeReplyService implements AiReplyService {
   Object? error;
   final String reply;
   final Future<String>? replyGate;
+  final Stream<String>? streamedTexts;
   final List<ChatAttachment> responseAttachments;
   ClarificationPrompt? clarification;
   String? lastPersonalName;
@@ -6202,7 +6457,14 @@ class _FakeReplyService implements AiReplyService {
       onClarification?.call(prompt);
       return '';
     }
-    onText?.call(reply);
+    final streamedTexts = this.streamedTexts;
+    if (streamedTexts == null) {
+      onText?.call(reply);
+    } else {
+      await for (final text in streamedTexts) {
+        onText?.call(text);
+      }
+    }
     onMedia?.call(responseAttachments);
     return replyGate ?? Future<String>.value(reply);
   }
