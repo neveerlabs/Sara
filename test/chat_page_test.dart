@@ -677,7 +677,7 @@ void main() {
   });
 
   testWidgets(
-    'search results open in a side panel and keep settings floating',
+    'search results open in a side panel with Settings accessible in sidebar',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
@@ -763,7 +763,7 @@ void main() {
       expect(find.byTooltip('Settings'), findsOneWidget);
       expect(
         tester.getRect(find.byTooltip('Settings')).center.dx,
-        greaterThan(tester.getRect(panel).left),
+        lessThan(tester.getRect(panel).left),
       );
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
@@ -1313,7 +1313,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Personalize your chat workspace'), findsNothing);
-    expect(find.text('From'), findsOneWidget);
+    expect(find.text('Made by'), findsOneWidget);
     expect(find.byKey(const ValueKey('developer-brand-logo')), findsOneWidget);
     final brandBanner = tester.widget<Container>(
       find.byKey(const ValueKey('developer-brand-banner')),
@@ -1326,14 +1326,15 @@ void main() {
     final bannerRect = tester.getRect(
       find.byKey(const ValueKey('developer-brand-banner')),
     );
-    final fromRect = tester.getRect(find.text('From'));
+    final creditRect = tester.getRect(find.text('Made by'));
     final brandRect = tester.getRect(
       find.byKey(const ValueKey('developer-brand-logo')),
     );
-    expect(fromRect.center.dx, closeTo(bannerRect.center.dx, 1));
+    expect(creditRect.center.dx, closeTo(bannerRect.center.dx, 1));
     expect(brandRect.center.dx, closeTo(bannerRect.center.dx, 1));
+    expect(brandRect.width, closeTo(136, 1));
     expect(brandRect.bottom, closeTo(bannerRect.bottom - 10, 1));
-    expect(fromRect.bottom, closeTo(brandRect.top - 4, 1));
+    expect(creditRect.bottom, closeTo(brandRect.top - 8, 1));
     final personalHeader = find
         .ancestor(
           of: find.text('Make Sara feel more like yours.'),
@@ -1524,7 +1525,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imageFile = File('${Directory.current.path}/assets/flutter_logo.png');
+    final imageFile = File('${Directory.current.path}/assets/logo.png');
     final imageBytes = await tester.runAsync(imageFile.readAsBytes);
     var imageReaderCalled = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -1579,11 +1580,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imageFile = File('${Directory.current.path}/assets/flutter_logo.png');
+    final imageFile = File('${Directory.current.path}/assets/logo.png');
 
     final originalPlatform = FilePickerPlatform.instance;
     FilePickerPlatform.instance = _FakeFilePickerPlatform([
-      _TestPlatformFile('flutter_logo.png', imageFile.path),
+      _TestPlatformFile('logo.png', imageFile.path),
     ]);
     addTearDown(() => FilePickerPlatform.instance = originalPlatform);
 
@@ -1610,7 +1611,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('close-attachment-preview')));
     await tester.pumpAndSettle();
 
-    expect(find.text('flutter_logo.png'), findsOneWidget);
+    expect(find.text('logo.png'), findsOneWidget);
     final composerImageTile = find.descendant(
       of: find.byKey(const ValueKey('chat-composer')),
       matching: find.byWidgetPredicate(
@@ -1626,7 +1627,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byIcon(LucideIcons300.arrowUp));
     await tester.pumpAndSettle();
-    expect(find.text('flutter_logo.png'), findsOneWidget);
+    expect(find.text('logo.png'), findsOneWidget);
     expect(messageStore.attachments.values.single.single.path, imageFile.path);
     await tester.tap(find.byType(Image).last);
     await tester.pumpAndSettle();
@@ -1838,7 +1839,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imageFile = File('${Directory.current.path}/assets/flutter_logo.png');
+    final imageFile = File('${Directory.current.path}/assets/logo.png');
     final imageBytes = await tester.runAsync(imageFile.readAsBytes);
     final sessions = <StreamController<Uint8List>>[];
     var closeCount = 0;
@@ -2151,10 +2152,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imagePath = '${Directory.current.path}/assets/flutter_logo.png';
+    final imagePath = '${Directory.current.path}/assets/logo.png';
     final originalPlatform = FilePickerPlatform.instance;
     FilePickerPlatform.instance = _FakeFilePickerPlatform([
-      _TestPlatformFile('flutter_logo.png', imagePath),
+      _TestPlatformFile('logo.png', imagePath),
     ]);
     addTearDown(() => FilePickerPlatform.instance = originalPlatform);
 
@@ -2191,7 +2192,7 @@ void main() {
     final uploadedViewport = tester.getRect(listFinder);
     expect(uploadedViewport.height, lessThan(initialViewport.height));
     expect(uploadedViewport.bottom, lessThanOrEqualTo(composerRect.top));
-    expect(find.text('flutter_logo.png'), findsOneWidget);
+    expect(find.text('logo.png'), findsOneWidget);
     expect(listView.controller!.position.extentAfter, greaterThan(0));
 
     await tester.drag(listFinder, const Offset(0, -1200));
@@ -2235,7 +2236,8 @@ void main() {
     final composerRect = tester.getRect(
       find.byKey(const ValueKey('chat-composer')),
     );
-    final scrollPosition = Offset(20, composerRect.center.dy);
+    final listRect = tester.getRect(listFinder);
+    final scrollPosition = Offset(listRect.left + 20, composerRect.center.dy);
     expect(scrollPosition.dx, lessThan(composerRect.left));
     expect(scrollController.position.extentAfter, lessThanOrEqualTo(1));
 
@@ -2270,11 +2272,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imagePath = '${Directory.current.path}/assets/flutter_logo.png';
+    final imagePath = '${Directory.current.path}/assets/logo.png';
     final filePath = '${Directory.current.path}/logic.txt';
     final originalPlatform = FilePickerPlatform.instance;
     FilePickerPlatform.instance = _FakeFilePickerPlatform([
-      _TestPlatformFile('flutter_logo.png', imagePath),
+      _TestPlatformFile('logo.png', imagePath),
     ]);
     addTearDown(() => FilePickerPlatform.instance = originalPlatform);
 
@@ -2332,9 +2334,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imageFile = File('${Directory.current.path}/assets/flutter_logo.png');
+    final imageFile = File('${Directory.current.path}/assets/logo.png');
     final storedImageFile = File(
-      '${Directory.systemTemp.path}/sara-drop-copy-flutter-logo.png',
+      '${Directory.systemTemp.path}/sara-drop-copy-logo.png',
     );
     await tester.runAsync(() async {
       await imageFile.copy(storedImageFile.path);
@@ -2370,7 +2372,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('flutter_logo.png'), findsOneWidget);
+    expect(find.text('logo.png'), findsOneWidget);
     final attachedImage = tester.widget<Image>(find.byType(Image).last);
     expect((attachedImage.image as FileImage).file.path, storedImageFile.path);
     expect(find.byKey(const ValueKey('room-file-drop-target')), findsOneWidget);
@@ -2418,9 +2420,12 @@ void main() {
     final composer = tester.getRect(
       find.byKey(const ValueKey('chat-composer')),
     );
+    final sidebar = tester.getRect(
+      find.byKey(const ValueKey('chat-navigation-sidebar')),
+    );
     final settings = tester.getRect(find.byTooltip('Settings'));
     expect(composer.bottom, lessThanOrEqualTo(420));
-    expect(composer.contains(settings.center), isTrue);
+    expect(sidebar.contains(settings.center), isTrue);
     expect(tester.takeException(), isNull);
   });
 
@@ -2922,7 +2927,7 @@ void main() {
     final composerRect = tester.getRect(
       find.byKey(const ValueKey('chat-composer')),
     );
-    expect(listRect.left, 0);
+    expect(listRect.left, 52);
     expect(listRect.right, 1280);
     expect(listRect.bottom, lessThanOrEqualTo(composerRect.top));
     final initialExtentBefore = listView.controller!.position.extentBefore;
@@ -4446,7 +4451,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final imageFile = File('${Directory.current.path}/assets/flutter_logo.png');
+    final imageFile = File('${Directory.current.path}/assets/logo.png');
     final priorMessage = ChatMessage(
       id: 'prior-upload',
       role: 'user',
@@ -4457,7 +4462,7 @@ void main() {
     final priorAttachment = ChatAttachment(
       id: 'prior-image',
       path: imageFile.path,
-      name: 'flutter_logo.png',
+      name: 'logo.png',
       mimeType: 'image/png',
       expiresAtUtc: DateTime.now()
           .toUtc()
@@ -5053,6 +5058,20 @@ void main() {
     );
     expect(find.byKey(const ValueKey('linux-window-app-icon')), findsOneWidget);
     expect(
+      (tester
+              .widget<Image>(
+                find.byKey(const ValueKey('linux-window-app-icon')),
+              )
+              .image
+          as AssetImage)
+          .assetName,
+      'assets/SARA.png',
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('linux-window-app-icon'))),
+      const Size(64, 23),
+    );
+    expect(
       find.byKey(const ValueKey('error-notification-bell')),
       findsOneWidget,
     );
@@ -5093,7 +5112,13 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Sara'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('linux-window-title-bar')),
+        matching: find.text('Sara'),
+      ),
+      findsNothing,
+    );
     expect(find.text('Anti Politicism'), findsOneWidget);
     final titleBar = find.byKey(const ValueKey('linux-window-title-bar'));
     expect(tester.getSize(titleBar).height, 36);
@@ -5110,13 +5135,8 @@ void main() {
       const Size.square(14),
     );
     expect(
-      tester
-          .widget<Text>(
-            find.descendant(of: titleBar, matching: find.text('Sara')),
-          )
-          .style!
-          .fontSize,
-      15,
+      find.descendant(of: titleBar, matching: find.text('Sara')),
+      findsNothing,
     );
     expect(
       find.byKey(const ValueKey('window-control-icon-restore')),
@@ -5435,7 +5455,7 @@ void main() {
 
     final configStore = _MemoryAiConfigStore()
       ..values['ai_model'] = 'gemini-3.5-flash-lite';
-    final messageStore = _MemoryMessageStore();
+    final messageStore = _MemoryMessageStore()..personalName = 'Ayu';
     final replyService = _FakeReplyService();
     await tester.pumpWidget(
       _testApp(
@@ -5460,6 +5480,14 @@ void main() {
     expect(find.text('Vent'), findsOneWidget);
     expect(find.byIcon(LucideIcons300.volumeX), findsOneWidget);
     expect(find.byKey(const ValueKey('sara-app-logo')), findsOneWidget);
+    expect(
+      (tester
+              .widget<Image>(find.byKey(const ValueKey('sara-app-logo')))
+              .image
+          as AssetImage)
+          .assetName,
+      'assets/logo.png',
+    );
     expect(find.text('Percakapan baru'), findsNothing);
 
     await tester.tap(find.byTooltip('Add attachment'));
@@ -5504,11 +5532,194 @@ void main() {
     expect(find.text('Unwind'), findsNothing);
     expect(find.byIcon(LucideIcons300.volumeX), findsOneWidget);
 
+    final sidebar = find.byKey(const ValueKey('chat-navigation-sidebar'));
+    final collapsedSidebarWidth = tester.getSize(sidebar).width;
+    expect(find.byKey(const ValueKey('sidebar-app-logo')), findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-toggle')), findsNothing);
+    final collapsedLogo = find.byKey(
+      const ValueKey('sidebar-collapsed-logo'),
+    );
+    expect(collapsedLogo, findsOneWidget);
+    expect(
+      (tester.widget<Image>(collapsedLogo).image as AssetImage).assetName,
+      'assets/logo.png',
+    );
+    expect(tester.getSize(collapsedLogo), const Size(24, 24));
+    expect(find.byKey(const ValueKey('sidebar-sara-logo')), findsNothing);
+    expect(tester.widget<AnimatedContainer>(sidebar).decoration, isNull);
+    expect(find.byKey(const ValueKey('sidebar-divider')), findsOneWidget);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(300, 400));
+    await mouse.moveTo(Offset(collapsedSidebarWidth / 2, 400));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sidebar).width, greaterThan(collapsedSidebarWidth));
+    expect(tester.getSize(sidebar).width, greaterThan(250));
+    expect(collapsedLogo, findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-sara-logo')), findsOneWidget);
+    expect(
+      (tester
+              .widget<Image>(
+                find.byKey(const ValueKey('sidebar-sara-logo')),
+              )
+              .image
+          as AssetImage)
+          .assetName,
+      'assets/SARA.png',
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('sidebar-sara-logo'))),
+      const Size(96, 34),
+    );
+    expect(find.byKey(const ValueKey('sidebar-toggle')), findsNothing);
+    expect(tester.widget<AnimatedContainer>(sidebar).decoration, isNotNull);
+    expect(find.byKey(const ValueKey('sidebar-divider')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('sidebar-profile-divider')),
+      findsOneWidget,
+    );
+    final profileRow = find.byKey(const ValueKey('sidebar-profile'));
+    expect(
+      find.descendant(of: profileRow, matching: find.text('Ayu')),
+      findsOneWidget,
+    );
+    final profileRect = tester.getRect(profileRow);
+    final profileAvatarRect = tester.getRect(
+      find.byKey(const ValueKey('sidebar-profile-avatar')),
+    );
+    final profileSettingsRect = tester.getRect(
+      find.byKey(const ValueKey('sidebar-settings')),
+    );
+    expect(profileRect.height, 34);
+    expect(profileAvatarRect.size, const Size(32, 32));
+    expect(profileAvatarRect.left, profileRect.left);
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('sidebar-profile-avatar')),
+              matching: find.byIcon(LucideIcons300.userRound),
+            ),
+          )
+          .size,
+      20,
+    );
+    final profileDividerRect = tester.getRect(
+      find.byKey(const ValueKey('sidebar-profile-divider')),
+    );
+    expect(profileDividerRect.bottom, lessThan(profileRect.top));
+    expect(profileSettingsRect.right, profileRect.right);
+    expect(profileRect.center.dy, closeTo(profileSettingsRect.center.dy, 0.1));
+    for (final label in ['New chat', 'Search', 'Collections', 'Notebook']) {
+      expect(
+        find.descendant(of: sidebar, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    final newChatButton = tester.getRect(
+      find.byKey(const ValueKey('sidebar-new-chat')),
+    );
+    final searchButton = tester.getRect(
+      find.byKey(const ValueKey('sidebar-search')),
+    );
+    final collectionsButton = tester.getRect(
+      find.byKey(const ValueKey('sidebar-collections')),
+    );
+    final notebookButton = tester.getRect(
+      find.byKey(const ValueKey('sidebar-notebook')),
+    );
+    final expandedNewChatIcon = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('sidebar-new-chat')),
+        matching: find.byIcon(LucideIcons300.squarePen),
+      ),
+    );
+    final expandedNewChatLabel = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('sidebar-new-chat')),
+        matching: find.text('New chat'),
+      ),
+    );
+    final expandedNewChatInkWell = find.descendant(
+      of: find.byKey(const ValueKey('sidebar-new-chat')),
+      matching: find.byType(InkWell),
+    );
+    final sidebarLogoRect = tester.getRect(
+      find.byKey(const ValueKey('sidebar-sara-logo')),
+    );
+    expect(
+      newChatButton.top - sidebarLogoRect.bottom,
+      closeTo(2, 0.1),
+    );
+    expect(
+      expandedNewChatLabel.left - expandedNewChatIcon.right,
+      closeTo(12, 2),
+    );
+    expect(tester.getRect(expandedNewChatInkWell), newChatButton);
+    expect(
+      tester.widget<InkWell>(expandedNewChatInkWell).customBorder,
+      isA<StadiumBorder>(),
+    );
+    await mouse.moveTo(const Offset(300, 400));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sidebar).width, collapsedSidebarWidth);
+    expect(
+      find.byKey(const ValueKey('sidebar-profile-divider')),
+      findsNothing,
+    );
+    expect(collapsedLogo, findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-sara-logo')), findsNothing);
+    await mouse.moveTo(Offset(collapsedSidebarWidth / 2, 400));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sidebar).width, greaterThan(collapsedSidebarWidth));
+    await mouse.moveTo(const Offset(400, 400));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sidebar).width, collapsedSidebarWidth);
+    await mouse.removePointer();
+
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    final settingsButtonRect = tester.getRect(find.byTooltip('Settings'));
-    expect(settingsButtonRect.right, greaterThan(1200));
+    expect(sidebar, findsOneWidget);
+    expect(find.byIcon(LucideIcons300.squarePen), findsOneWidget);
+    expect(find.byIcon(LucideIcons300.search), findsOneWidget);
+    expect(find.byIcon(LucideIcons300.layoutGridCircles), findsOneWidget);
+    expect(find.byIcon(LucideIcons300.notebookText), findsOneWidget);
+    final settingsButtonRect = tester.getRect(
+      find.byKey(const ValueKey('sidebar-settings')),
+    );
+    expect(newChatButton.center.dy, lessThan(searchButton.center.dy));
+    expect(searchButton.center.dy, lessThan(collectionsButton.center.dy));
+    expect(collectionsButton.center.dy, lessThan(settingsButtonRect.center.dy));
+    expect(searchButton.center.dy - newChatButton.center.dy, closeTo(32, 0.1));
+    expect(
+      collectionsButton.center.dy - searchButton.center.dy,
+      closeTo(32, 0.1),
+    );
+    expect(
+      notebookButton.center.dy - collectionsButton.center.dy,
+      closeTo(32, 0.1),
+    );
+    expect(collectionsButton.center.dy, lessThan(notebookButton.center.dy));
+    expect(notebookButton.center.dy, lessThan(settingsButtonRect.center.dy));
+    expect(settingsButtonRect.left, lessThan(52));
     expect(settingsButtonRect.bottom, greaterThan(740));
+    final settingsInkWell = tester.widget<InkWell>(
+      find.descendant(
+        of: find.byKey(const ValueKey('sidebar-settings')),
+        matching: find.byType(InkWell),
+      ),
+    );
+    expect(settingsInkWell.customBorder, isA<CircleBorder>());
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: sidebar,
+              matching: find.byIcon(LucideIcons300.settings),
+            ),
+          )
+          .size,
+      20,
+    );
     final settingsDialog = tester.widget<Dialog>(find.byType(Dialog));
     expect(settingsDialog.backgroundColor, const Color(0xFF181818));
     final settingsDialogRect = tester.getRect(find.byType(Dialog));
@@ -5659,6 +5870,22 @@ void main() {
     await tester.tap(find.byTooltip('Close settings'));
     await tester.pumpAndSettle();
 
+    final profileMouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await profileMouse.addPointer(location: const Offset(300, 400));
+    await profileMouse.moveTo(Offset(collapsedSidebarWidth / 2, 400));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('sidebar-profile')),
+        matching: find.text('Rani'),
+      ),
+      findsOneWidget,
+    );
+    await profileMouse.removePointer();
+
+    await tester.pump(const Duration(seconds: 5));
     await tester.tap(find.text('Vent'));
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'Hai Sara');

@@ -642,6 +642,288 @@ class _SaraAppState extends State<SaraApp> {
   }
 }
 
+class _ChatNavigationSidebar extends StatelessWidget {
+  const _ChatNavigationSidebar({
+    required this.expanded,
+    required this.profileName,
+    required this.onExpandedChanged,
+    required this.onOpenSettings,
+  });
+
+  final bool expanded;
+  final String? profileName;
+  final ValueChanged<bool> onExpandedChanged;
+  final VoidCallback onOpenSettings;
+
+  Widget _navigationButton({
+    required Key key,
+    required String tooltip,
+    required String label,
+    required IconData icon,
+    required VoidCallback onPressed,
+    required bool expanded,
+    double iconSize = 16,
+  }) {
+    final ShapeBorder buttonShape = expanded
+        ? const StadiumBorder()
+        : const CircleBorder();
+    return Tooltip(
+      message: tooltip,
+      child: SizedBox(
+        key: key,
+        width: expanded ? double.infinity : 32,
+        height: 32,
+        child: Material(
+          color: Colors.transparent,
+          shape: buttonShape,
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: buttonShape,
+            hoverColor: _surfaceRaised,
+            child: SizedBox(
+              width: double.infinity,
+              height: 32,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 32,
+                    child: Center(
+                      child: Icon(icon, size: iconSize, color: _text),
+                    ),
+                  ),
+                  if (expanded) ...[
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _text,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsIconButton() {
+    return Tooltip(
+      message: appText('Settings'),
+      child: SizedBox(
+        key: const ValueKey('sidebar-settings'),
+        width: 32,
+        height: 32,
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            onTap: onOpenSettings,
+            customBorder: const CircleBorder(),
+            hoverColor: _surfaceRaised,
+            child: const SizedBox(
+              width: 32,
+              height: 32,
+              child: Center(
+                child: Icon(LucideIcons300.settings, size: 20, color: _text),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _profileSettingsRow() {
+    final trimmedName = profileName?.trim();
+    final displayName = trimmedName == null || trimmedName.isEmpty
+        ? appText('User')
+        : trimmedName;
+    return SizedBox(
+      height: 34,
+      child: Row(
+        key: const ValueKey('sidebar-profile'),
+        children: [
+          SizedBox(
+            key: const ValueKey('sidebar-profile-avatar'),
+            width: 32,
+            height: 32,
+            child: const Center(
+              child: Icon(
+                LucideIcons300.userRound,
+                size: 20,
+                color: _muted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: _text,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _settingsIconButton(),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) {
+        if (!expanded) onExpandedChanged(true);
+      },
+      onExit: (_) {
+        if (expanded) onExpandedChanged(false);
+      },
+      child: AnimatedContainer(
+        key: const ValueKey('chat-navigation-sidebar'),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeInOut,
+        width: expanded ? 264 : 52,
+        margin: expanded ? const EdgeInsets.all(8) : EdgeInsets.zero,
+        decoration: expanded
+            ? BoxDecoration(
+                color: _surface,
+                border: Border.all(color: _border),
+                borderRadius: BorderRadius.circular(10),
+              )
+            : null,
+        child: Stack(
+          key: const ValueKey('sidebar-content-stack'),
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeInOut,
+              padding: EdgeInsets.symmetric(
+                horizontal: expanded ? 4 : 0,
+                vertical: expanded ? 10 : 4,
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final showLabels = expanded && constraints.maxWidth >= 180;
+                  return Column(
+                    children: [
+                      if (!showLabels)
+                        SizedBox(
+                          width: 32,
+                          height: 24,
+                          child: Center(
+                            child: Image.asset(
+                              'assets/logo.png',
+                              key: const ValueKey('sidebar-collapsed-logo'),
+                              width: 24,
+                              height: 24,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                      if (showLabels)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
+                          child: SizedBox(
+                            height: 34,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Image.asset(
+                                'assets/SARA.png',
+                                key: const ValueKey('sidebar-sara-logo'),
+                                width: 96,
+                                height: 34,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.centerLeft,
+                              ),
+                            ),
+                          ),
+                        ),
+                      SizedBox(height: showLabels ? 2 : 6),
+                      _navigationButton(
+                        key: const ValueKey('sidebar-new-chat'),
+                        tooltip: appText('New chat'),
+                        label: appText('New chat'),
+                        icon: LucideIcons300.squarePen,
+                        onPressed: () {},
+                        expanded: showLabels,
+                      ),
+                      _navigationButton(
+                        key: const ValueKey('sidebar-search'),
+                        tooltip: appText('Search'),
+                        label: appText('Search'),
+                        icon: LucideIcons300.search,
+                        onPressed: () {},
+                        expanded: showLabels,
+                      ),
+                      _navigationButton(
+                        key: const ValueKey('sidebar-collections'),
+                        tooltip: appText('Collections'),
+                        label: appText('Collections'),
+                        icon: LucideIcons300.layoutGridCircles,
+                        onPressed: () {},
+                        expanded: showLabels,
+                      ),
+                      _navigationButton(
+                        key: const ValueKey('sidebar-notebook'),
+                        tooltip: appText('Notebook'),
+                        label: appText('Notebook'),
+                        icon: LucideIcons300.notebookText,
+                        onPressed: () {},
+                        expanded: showLabels,
+                      ),
+                      const Spacer(),
+                      if (showLabels)
+                        ...[
+                          Container(
+                            key: const ValueKey('sidebar-profile-divider'),
+                            height: 1,
+                            color: _border,
+                          ),
+                          const SizedBox(height: 8),
+                          _profileSettingsRow(),
+                        ]
+                      else
+                        _settingsIconButton(),
+                    ],
+                  );
+                },
+              ),
+            ),
+            if (!expanded)
+              const Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: 1,
+                child: ColoredBox(
+                  key: ValueKey('sidebar-divider'),
+                  color: _border,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -729,6 +1011,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Completer<void>? _proactiveAppendCompletion;
   bool _isDraggingFiles = false;
   bool _isErrorNotificationPanelOpen = false;
+  bool _isNavigationSidebarExpanded = false;
+  String? _sidebarProfileName;
   String? _selectedErrorNotificationId;
   String? _copiedErrorNotificationId;
   Timer? _copiedErrorNotificationTimer;
@@ -906,6 +1190,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _isSettlingInitialHistory = history.isNotEmpty;
         _isLoadingHistory = false;
       });
+      unawaited(_loadSidebarProfileName(messageStore));
       if (replyService is GeminiReplyService) {
         unawaited(replyService.startConversationBackgroundTasks());
       }
@@ -940,6 +1225,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   bool get _cameraToolAvailable => _cameraEnabled && !_applicationDetached;
+
+  Future<void> _loadSidebarProfileName(MessageStore messageStore) async {
+    try {
+      final name = await messageStore.readPersonalName();
+      if (!mounted) return;
+      final trimmedName = name?.trim();
+      setState(() {
+        _sidebarProfileName = trimmedName == null || trimmedName.isEmpty
+            ? null
+            : trimmedName;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage(
+        appText(
+          'Error reading personal data: {error}',
+          values: {'error': error},
+        ),
+      );
+    }
+  }
 
   void _recordConversationProactiveMode(bool allowProactive) {
     _proactiveModeAllows = allowProactive;
@@ -2929,6 +3235,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         builder: (context) => _SettingsDialog(
           configStore: widget.configStore,
           messageStore: messageStore,
+          onPersonalNameChanged: (name) {
+            if (!mounted) return;
+            setState(() => _sidebarProfileName = name);
+          },
           onClearChat: _clearChat,
           onExportBackup: _exportBackup,
           onImportBackup: _importBackup,
@@ -3273,9 +3583,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final selectedErrorNotification = selectedErrorNotificationIndex < 0
         ? null
         : _errorNotifications[selectedErrorNotificationIndex];
-    final showInlineSettings =
-        MediaQuery.sizeOf(context).width < 680 && !showSearchResultsPanel;
-
     Widget buildConversationContent() {
       if (visibleMessages.isEmpty) return const _WelcomeView();
       return ListenableBuilder(
@@ -3374,269 +3681,285 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   setState(() => _isDraggingFiles = false);
                   _composerKey.currentState?.addDroppedFiles(details.files);
                 },
-                child: Stack(
+                child: Row(
                   children: [
-                    Positioned.fill(
-                      child: Listener(
-                        behavior: HitTestBehavior.opaque,
-                        onPointerSignal: _handleBodyPointerSignal,
-                        child: const SizedBox.expand(),
-                      ),
+                    _ChatNavigationSidebar(
+                      expanded: _isNavigationSidebarExpanded,
+                      profileName: _sidebarProfileName,
+                      onExpandedChanged: (value) =>
+                          setState(() => _isNavigationSidebarExpanded = value),
+                      onOpenSettings: _openSettings,
                     ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 14,
-                      child: IgnorePointer(
-                        child: ColoredBox(
-                          key: const ValueKey('footer-bottom-background'),
-                          color: _canvas,
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final panelWidth = constraints.maxWidth < 800
-                              ? constraints.maxWidth * 0.42
-                              : 390.0;
-                          return Row(
-                            children: [
-                              Expanded(
-                                child: Column(
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Listener(
+                              behavior: HitTestBehavior.opaque,
+                              onPointerSignal: _handleBodyPointerSignal,
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 14,
+                            child: IgnorePointer(
+                              child: ColoredBox(
+                                key: const ValueKey('footer-bottom-background'),
+                                color: _canvas,
+                              ),
+                            ),
+                          ),
+                          Positioned.fill(
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final panelWidth = constraints.maxWidth < 800
+                                    ? constraints.maxWidth * 0.42
+                                    : 390.0;
+                                return Row(
                                   children: [
-                                    Expanded(child: conversationContent),
-                                    ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxHeight: constraints.maxHeight,
+                                    Expanded(
+                                      child: Column(
+                                        children: [
+                                          Expanded(child: conversationContent),
+                                          ConstrainedBox(
+                                            constraints: BoxConstraints(
+                                              maxHeight: constraints.maxHeight,
+                                            ),
+                                            child: _Composer(
+                                              key: _composerKey,
+                                              controller: _messageController,
+                                              focusNode: _messageFocus,
+                                              onSend: _sendMessage,
+                                              onModeChanged:
+                                                  _recordConversationProactiveMode,
+                                              isWaitingForReply:
+                                                  _isSavingClarification ||
+                                                  (_isSending &&
+                                                      !_hasStreamedReply),
+                                              clipboardImageReader:
+                                                  widget.clipboardImageReader,
+                                              clipboardImageSaver:
+                                                  widget.clipboardImageSaver,
+                                              attachmentStorage:
+                                                  widget.attachmentStorage ??
+                                                  _defaultAttachmentStorage,
+                                              cameraSessionFactory:
+                                                  widget.cameraSessionFactory,
+                                              cameraImageSaver:
+                                                  widget.cameraImageSaver,
+                                              pendingTerminalCommandApproval:
+                                                  _pendingTerminalCommandApproval,
+                                              terminalCommandActivity:
+                                                  _terminalCommandActivity,
+                                              terminalCommandOutput: [
+                                                if (_terminalCommandStdout
+                                                    .isNotEmpty)
+                                                  _terminalCommandStdout,
+                                                if (_terminalCommandStderr
+                                                    .isNotEmpty)
+                                                  'stderr:\n$_terminalCommandStderr',
+                                              ].join('\n'),
+                                              terminalCommandRunning:
+                                                  _terminalCommandRunning,
+                                              terminalCommandAutomaticallyAllowed:
+                                                  _terminalCommandAutomaticallyAllowed,
+                                              onTerminalCommandDecision:
+                                                  _decideTerminalCommand,
+                                              onStopTerminalCommand:
+                                                  _stopTerminalCommand,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      child: _Composer(
-                                        key: _composerKey,
-                                        controller: _messageController,
-                                        focusNode: _messageFocus,
-                                        onSend: _sendMessage,
-                                        onModeChanged:
-                                            _recordConversationProactiveMode,
-                                        isWaitingForReply:
-                                            _isSavingClarification ||
-                                            (_isSending && !_hasStreamedReply),
-                                        showInlineSettings: showInlineSettings,
-                                        onOpenSettings: _openSettings,
-                                        clipboardImageReader:
-                                            widget.clipboardImageReader,
-                                        clipboardImageSaver:
-                                            widget.clipboardImageSaver,
-                                        attachmentStorage:
-                                            widget.attachmentStorage ??
-                                            _defaultAttachmentStorage,
-                                        cameraSessionFactory:
-                                            widget.cameraSessionFactory,
-                                        cameraImageSaver:
-                                            widget.cameraImageSaver,
-                                        pendingTerminalCommandApproval:
-                                            _pendingTerminalCommandApproval,
-                                        terminalCommandActivity:
-                                            _terminalCommandActivity,
-                                        terminalCommandOutput: [
-                                          if (_terminalCommandStdout.isNotEmpty)
-                                            _terminalCommandStdout,
-                                          if (_terminalCommandStderr.isNotEmpty)
-                                            'stderr:\n$_terminalCommandStderr',
-                                        ].join('\n'),
-                                        terminalCommandRunning:
-                                            _terminalCommandRunning,
-                                        terminalCommandAutomaticallyAllowed:
-                                            _terminalCommandAutomaticallyAllowed,
-                                        onTerminalCommandDecision:
-                                            _decideTerminalCommand,
-                                        onStopTerminalCommand:
-                                            _stopTerminalCommand,
+                                    ),
+                                    AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 220,
                                       ),
+                                      curve: Curves.easeInOut,
+                                      width: showSearchResultsPanel
+                                          ? panelWidth
+                                          : 0,
+                                      child: showSearchResultsPanel
+                                          ? _SearchResultsPanel(
+                                              sources: selectedSearchSources,
+                                              messageDate: selectedSearchDate,
+                                              onClose: () => setState(
+                                                () => _searchResultsMessageId =
+                                                    null,
+                                              ),
+                                              onOpen: _openSearchResultLink,
+                                            )
+                                          : const SizedBox.shrink(),
                                     ),
                                   ],
+                                );
+                              },
+                            ),
+                          ),
+                          if (_isErrorNotificationPanelOpen) ...[
+                            Positioned.fill(
+                              child: Listener(
+                                key: const ValueKey(
+                                  'notification-panel-dismiss',
+                                ),
+                                onPointerSignal: (event) {
+                                  if (event is PointerScrollEvent) {
+                                    _closeErrorNotificationPanel();
+                                  }
+                                },
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _closeErrorNotificationPanel,
+                                  onVerticalDragStart: (_) =>
+                                      _closeErrorNotificationPanel(),
+                                  child: const SizedBox.expand(),
                                 ),
                               ),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeInOut,
-                                width: showSearchResultsPanel ? panelWidth : 0,
-                                child: showSearchResultsPanel
-                                    ? _SearchResultsPanel(
-                                        sources: selectedSearchSources,
-                                        messageDate: selectedSearchDate,
-                                        onClose: () => setState(
-                                          () => _searchResultsMessageId = null,
-                                        ),
-                                        onOpen: _openSearchResultLink,
-                                      )
-                                    : const SizedBox.shrink(),
+                            ),
+                            Positioned(
+                              top: 8,
+                              right: 12,
+                              child: _ErrorNotificationPanel(
+                                notifications: _errorNotifications,
+                                selectedNotification: selectedErrorNotification,
+                                selectedNotificationCopied:
+                                    selectedErrorNotification != null &&
+                                    selectedErrorNotification.id ==
+                                        _copiedErrorNotificationId,
+                                onSelect: _showErrorNotification,
+                                onBack: () => setState(
+                                  () => _selectedErrorNotificationId = null,
+                                ),
+                                onMarkAllRead: _markAllErrorNotificationsRead,
+                                onDeleteAll: _deleteAllErrorNotifications,
+                                onMarkSelectedRead:
+                                    _markSelectedErrorNotificationRead,
+                                onDeleteSelected:
+                                    _deleteSelectedErrorNotification,
+                                onCopy: _copyErrorNotification,
                               ),
-                            ],
-                          );
-                        },
+                            ),
+                          ],
+                          if (_saraCameraActive)
+                            Positioned(
+                              top: 10,
+                              left: 0,
+                              right: 0,
+                              child: Center(
+                                child: Material(
+                                  key: const ValueKey(
+                                    'sara-camera-active-indicator',
+                                  ),
+                                  color: _surface,
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 12,
+                                      right: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          LucideIcons300.video,
+                                          size: 17,
+                                          color: Color(0xFFFF8585),
+                                        ),
+                                        const SizedBox(width: 7),
+                                        Text(
+                                          appText(
+                                            'Sara is looking through the camera',
+                                          ),
+                                          style: const TextStyle(
+                                            color: _text,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        IconButton(
+                                          key: const ValueKey(
+                                            'stop-sara-camera',
+                                          ),
+                                          tooltip: appText(
+                                            'Stop camera access',
+                                          ),
+                                          onPressed: _stopCameraFromIndicator,
+                                          icon: const Icon(LucideIcons300.x),
+                                          color: _muted,
+                                          iconSize: 16,
+                                          visualDensity: VisualDensity.compact,
+                                          constraints:
+                                              const BoxConstraints.tightFor(
+                                                width: 28,
+                                                height: 28,
+                                              ),
+                                          padding: EdgeInsets.zero,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (_isDraggingFiles)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Container(
+                                  margin: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0x335C5C5C),
+                                    border: Border.all(
+                                      color: _accent,
+                                      width: 2,
+                                    ),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Center(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: _surfaceRaised,
+                                        borderRadius: BorderRadius.all(
+                                          Radius.circular(14),
+                                        ),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                          vertical: 14,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              LucideIcons300.upload,
+                                              color: _accent,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              appText(
+                                                'Drop files or media here to attach',
+                                              ),
+                                              style: const TextStyle(
+                                                color: _text,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (_isErrorNotificationPanelOpen) ...[
-                      Positioned.fill(
-                        child: Listener(
-                          key: const ValueKey('notification-panel-dismiss'),
-                          onPointerSignal: (event) {
-                            if (event is PointerScrollEvent) {
-                              _closeErrorNotificationPanel();
-                            }
-                          },
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _closeErrorNotificationPanel,
-                            onVerticalDragStart: (_) =>
-                                _closeErrorNotificationPanel(),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        top: 8,
-                        right: 12,
-                        child: _ErrorNotificationPanel(
-                          notifications: _errorNotifications,
-                          selectedNotification: selectedErrorNotification,
-                          selectedNotificationCopied:
-                              selectedErrorNotification != null &&
-                              selectedErrorNotification.id ==
-                                  _copiedErrorNotificationId,
-                          onSelect: _showErrorNotification,
-                          onBack: () => setState(
-                            () => _selectedErrorNotificationId = null,
-                          ),
-                          onMarkAllRead: _markAllErrorNotificationsRead,
-                          onDeleteAll: _deleteAllErrorNotifications,
-                          onMarkSelectedRead:
-                              _markSelectedErrorNotificationRead,
-                          onDeleteSelected: _deleteSelectedErrorNotification,
-                          onCopy: _copyErrorNotification,
-                        ),
-                      ),
-                    ],
-                    if (!showInlineSettings)
-                      Positioned(
-                        right: 18,
-                        bottom: 14,
-                        child: Material(
-                          color: _surfaceRaised,
-                          shape: const CircleBorder(),
-                          elevation: 3,
-                          child: IconButton(
-                            tooltip: appText('Settings'),
-                            onPressed: _openSettings,
-                            icon: const Icon(LucideIcons300.settings),
-                            color: _muted,
-                          ),
-                        ),
-                      ),
-                    if (_saraCameraActive)
-                      Positioned(
-                        top: 10,
-                        left: 0,
-                        right: 0,
-                        child: Center(
-                          child: Material(
-                            key: const ValueKey('sara-camera-active-indicator'),
-                            color: _surface,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Padding(
-                              padding: const EdgeInsets.only(
-                                left: 12,
-                                right: 4,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    LucideIcons300.video,
-                                    size: 17,
-                                    color: Color(0xFFFF8585),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Text(
-                                    appText(
-                                      'Sara is looking through the camera',
-                                    ),
-                                    style: const TextStyle(
-                                      color: _text,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  IconButton(
-                                    key: const ValueKey('stop-sara-camera'),
-                                    tooltip: appText('Stop camera access'),
-                                    onPressed: _stopCameraFromIndicator,
-                                    icon: const Icon(LucideIcons300.x),
-                                    color: _muted,
-                                    iconSize: 16,
-                                    visualDensity: VisualDensity.compact,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 28,
-                                      height: 28,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_isDraggingFiles)
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: Container(
-                            margin: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: const Color(0x335C5C5C),
-                              border: Border.all(color: _accent, width: 2),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Center(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: _surfaceRaised,
-                                  borderRadius: BorderRadius.all(
-                                    Radius.circular(14),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 14,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        LucideIcons300.upload,
-                                        color: _accent,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Text(
-                                        appText(
-                                          'Drop files or media here to attach',
-                                        ),
-                                        style: const TextStyle(
-                                          color: _text,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -4464,21 +4787,12 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
               children: [
                 const SizedBox(width: 10),
                 Image.asset(
-                  'assets/flutter_logo.png',
+                  'assets/SARA.png',
                   key: const ValueKey('linux-window-app-icon'),
-                  width: 27,
-                  height: 27,
+                  width: 64,
+                  height: 23,
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.medium,
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'Sara',
-                  style: TextStyle(
-                    color: Color(0xFFE6E8EB),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
                 ),
                 Expanded(
                   child: GestureDetector(
@@ -4883,6 +5197,7 @@ class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
     required this.configStore,
     required this.messageStore,
+    required this.onPersonalNameChanged,
     required this.onClearChat,
     required this.onExportBackup,
     required this.onImportBackup,
@@ -4897,6 +5212,7 @@ class _SettingsDialog extends StatefulWidget {
 
   final AiConfigStore configStore;
   final MessageStore messageStore;
+  final ValueChanged<String?> onPersonalNameChanged;
   final Future<void> Function() onClearChat;
   final Future<void> Function() onExportBackup;
   final Future<void> Function() onImportBackup;
@@ -4975,6 +5291,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _personalNameController.text = name ?? '';
         _isLoadingPersonal = false;
       });
+      final trimmedName = name?.trim();
+      widget.onPersonalNameChanged(
+        trimmedName == null || trimmedName.isEmpty ? null : trimmedName,
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _isLoadingPersonal = false);
@@ -4998,6 +5318,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       }
       if (!mounted) return;
       setState(() => _isSavingPersonal = false);
+      widget.onPersonalNameChanged(name.isEmpty ? null : name);
       _showMessage(
         appText(name.isEmpty ? 'Personal name removed.' : 'Name saved.'),
       );
@@ -5409,25 +5730,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const Text(
-                                'From',
+                                'Made by',
                                 style: TextStyle(
                                   color: _muted,
-                                  fontSize: 12,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              ColorFiltered(
-                                colorFilter: const ColorFilter.mode(
-                                  Colors.white,
-                                  BlendMode.srcIn,
-                                ),
-                                child: Image.asset(
-                                  'assets/brand.png',
-                                  key: const ValueKey('developer-brand-logo'),
-                                  width: 140,
-                                  fit: BoxFit.contain,
-                                ),
+                              const SizedBox(height: 8),
+                              Image.asset(
+                                'assets/brand.png',
+                                key: const ValueKey('developer-brand-logo'),
+                                width: 136,
+                                fit: BoxFit.contain,
                               ),
                             ],
                           ),
@@ -11256,15 +11571,11 @@ class _WelcomeView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
+          SizedBox(
             width: 46,
             height: 46,
-            decoration: BoxDecoration(
-              color: const Color(0xFF303030),
-              borderRadius: BorderRadius.circular(15),
-            ),
             child: Image.asset(
-              'assets/flutter_logo.png',
+              'assets/logo.png',
               key: const ValueKey('sara-app-logo'),
               width: 30,
               height: 30,
@@ -11300,8 +11611,6 @@ class _Composer extends StatefulWidget {
     required this.onSend,
     required this.onModeChanged,
     required this.isWaitingForReply,
-    required this.showInlineSettings,
-    required this.onOpenSettings,
     required this.pendingTerminalCommandApproval,
     required this.terminalCommandActivity,
     required this.terminalCommandOutput,
@@ -11326,8 +11635,6 @@ class _Composer extends StatefulWidget {
   onSend;
   final ValueChanged<bool> onModeChanged;
   final bool isWaitingForReply;
-  final bool showInlineSettings;
-  final VoidCallback onOpenSettings;
   final _PendingTerminalCommandApproval? pendingTerminalCommandApproval;
   final TerminalCommandRequest? terminalCommandActivity;
   final String terminalCommandOutput;
@@ -12035,19 +12342,6 @@ class _ComposerState extends State<_Composer> {
                                   widget.onModeChanged(!newMode);
                                 },
                               ),
-                              if (widget.showInlineSettings)
-                                IconButton(
-                                  tooltip: appText('Settings'),
-                                  onPressed: widget.onOpenSettings,
-                                  icon: const Icon(LucideIcons300.settings),
-                                  color: _muted,
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 34,
-                                    height: 34,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                ),
                               const Spacer(),
                               SizedBox(
                                 width: 40,

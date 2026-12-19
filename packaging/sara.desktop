@@ -7,5 +7,5 @@ Exec=sara
 Icon=sara
 Terminal=false
 StartupNotify=true
-StartupWMClass=personal.sara.desktop
+StartupWMClass=Personal.sara.desktop
 Categories=Network;InstantMessaging;

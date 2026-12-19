@@ -86,7 +86,7 @@ static void my_application_activate(GApplication* application) {
         g_path_get_dirname(executable_path);
     g_autofree gchar* icon_path =
         g_build_filename(bundle_directory, "data", "flutter_assets", "assets",
-                         "flutter_logo.png", nullptr);
+                         "logo.png", nullptr);
     g_autoptr(GError) icon_error = nullptr;
     if (!gtk_window_set_icon_from_file(window, icon_path, &icon_error)) {
       g_warning("Could not load Sara window icon: %s", icon_error->message);
