@@ -29,6 +29,57 @@
 |:---:|:---:|
 | ![Room chat](https://raw.githubusercontent.com/neveerlabs/Sara/main/assets/screenshot/home.png) | ![Settings](https://raw.githubusercontent.com/neveerlabs/Sara/main/assets/screenshot/settings.png) |
 
+## Windows
+
+### Local build prerequisites
+
+- Windows 10 or 11 x64.
+- A Flutter SDK with Windows desktop support enabled.
+- Visual Studio 2022 with the **Desktop development with C++** workload,
+  MSVC x64 build tools, a Windows 10/11 SDK, and C++ ATL support
+  (`C++ v14x... ATL for latest v143 build tools`, or the equivalent
+  installed ATL component).
+- Enable the Windows desktop target and verify the toolchain:
+
+  ```powershell
+  flutter config --enable-windows-desktop
+  flutter doctor -v
+  ```
+
+- Resolve dependencies and build the x64 release:
+
+  ```powershell
+  flutter pub get
+  flutter build windows --release
+  ```
+
+For a local build with video thumbnail support, place a compatible
+`ffmpeg.exe` beside `build\windows\x64\runner\Release\sara_desktop.exe`.
+
+### GitHub Actions build
+
+The Windows workflow runs on `windows-latest`, builds the release bundle,
+downloads and verifies a pinned static FFmpeg Windows x64 LGPL build, copies
+`ffmpeg.exe` beside the runner executable, and packages the release directory
+as `Sara-windows-x64.zip`.
+
+Download the artifact from the Actions run, or use **Run workflow** for a
+manual build. The packaged ZIP should contain `sara_desktop.exe` and the
+sibling `ffmpeg.exe`.
+
+### Running the portable ZIP
+
+1. Download and extract `Sara-windows-x64.zip`.
+2. Keep `ffmpeg.exe` in the same folder as `sara_desktop.exe`.
+3. Run `sara_desktop.exe`.
+
+The initial Windows release is unsigned. Windows SmartScreen may show a
+warning; choose **More info** > **Run anyway** only when the downloaded
+artifact came from a trusted Sara Actions run or release.
+
+Desktop notifications, terminal commands, camera access, and the in-app
+self-updater are disabled in the initial Windows release.
+
 ## Privacy
 
 Conversation history is stored locally, and API keys are stored in the Linux `keyring`. Messages for replies and summaries are sent to Google Gemini; search embeddings are generated locally. The required embedding model (about 135 MB) is downloaded once, when first needed.

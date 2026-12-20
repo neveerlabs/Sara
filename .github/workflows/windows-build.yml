@@ -65,6 +65,33 @@ jobs:
       - name: Build Windows release
         run: flutter build windows --release
 
+      - name: Bundle pinned FFmpeg x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ffmpegUrl = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/ffmpeg-N-130314-g0fdbea2f63-win64-lgpl.zip"
+          $expectedSha256 = "3dc3de7d251d38ad478b4d838a0d4884cf6f79364a5230995feba436cafb323d"
+          $archive = Join-Path $env:RUNNER_TEMP "ffmpeg-win64.zip"
+          $extractDir = Join-Path $env:RUNNER_TEMP "ffmpeg-win64"
+          $releaseDir = "build/windows/x64/runner/Release"
+
+          Invoke-WebRequest -Uri $ffmpegUrl -OutFile $archive
+          $actualSha256 = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "FFmpeg SHA-256 mismatch. Expected $expectedSha256 but got $actualSha256"
+          }
+
+          Expand-Archive -Path $archive -DestinationPath $extractDir -Force
+          $ffmpegExecutable = Get-ChildItem -Path $extractDir -Filter "ffmpeg.exe" -Recurse |
+            Select-Object -First 1
+          if ($null -eq $ffmpegExecutable) {
+            throw "ffmpeg.exe was not found in the downloaded archive"
+          }
+          if (-not (Test-Path $releaseDir)) {
+            throw "Windows release directory not found: $releaseDir"
+          }
+          Copy-Item $ffmpegExecutable.FullName -Destination (Join-Path $releaseDir "ffmpeg.exe") -Force
+
       - name: Package portable ZIP
         shell: pwsh
         run: |
