@@ -84,6 +84,7 @@ String _resolveFfmpegExecutable() {
 }
 
 Future<Uint8List?> _readClipboardImageFromSystem() async {
+  if (Platform.isWindows) return null;
   if (!Platform.isLinux) {
     final clipboard = await ClipboardReader.readClipboard();
     const imageFormats = [
@@ -1141,6 +1142,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _initialize() async {
     try {
+      final savedModel = await widget.configStore.read(_modelStorageKey);
+      if (savedModel == null || savedModel.trim().isEmpty) {
+        await widget.configStore.write(_modelStorageKey, _defaultModel);
+      }
       final messageStore =
           widget.messageStore ?? await SqliteMessageStore.open();
       final preferences = await SharedPreferences.getInstance();
@@ -3681,10 +3686,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body: SafeArea(
         child: Column(
           children: [
-            if (Platform.isLinux)
+            if (Platform.isLinux || Platform.isWindows)
               _LinuxWindowTitleBar(
                 unreadNotificationCount: _unreadErrorNotificationCount,
-                onNotificationsPressed: _toggleErrorNotificationPanel,
+                onNotificationsPressed: Platform.isWindows
+                    ? () => _showToast(
+                        context,
+                        'Desktop notifications are disabled on Windows',
+                        isError: false,
+                        notifyDesktop: false,
+                      )
+                    : _toggleErrorNotificationPanel,
                 githubCommitService: widget.githubCommitService,
                 githubReleaseService: widget.githubReleaseService,
                 onOpenLink: _openSearchResultLink,
@@ -4766,6 +4778,7 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
     String action, {
     Map<String, Object?>? arguments,
   }) async {
+    if (Platform.isWindows) return;
     try {
       final maximized = await _windowChannel.invokeMethod<bool>(
         action,
@@ -4826,7 +4839,41 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
                     ),
                   ),
                 ),
-                if (_availableRelease != null)
+                if (Platform.isWindows)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: InkWell(
+                      onTap: () => unawaited(
+                        widget.onOpenLink(
+                          'https://github.com/neveerlabs/Sara/releases',
+                        ),
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        key: const ValueKey('github-update-surface'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2E8B57),
+                          border: Border.all(color: const Color(0xFF2E8B57)),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'UPDATE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            height: 1,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else if (_availableRelease != null)
                   Padding(
                     padding: const EdgeInsets.only(right: 4),
                     child: Semantics(
@@ -4922,34 +4969,36 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
                     ],
                   ),
                 ),
-                Container(
-                  width: 1,
-                  height: 18,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  color: const Color(0xFF55585E),
-                ),
-                _LinuxWindowControl(
-                  key: const ValueKey('linux-window-minimize'),
-                  icon: _WindowControlIcon.minimize,
-                  onPressed: () => unawaited(_runWindowAction('minimize')),
-                  height: 36,
-                ),
-                _LinuxWindowControl(
-                  key: const ValueKey('linux-window-maximize'),
-                  icon: _isMaximized
-                      ? _WindowControlIcon.restore
-                      : _WindowControlIcon.maximize,
-                  onPressed: () =>
-                      unawaited(_runWindowAction('toggleMaximize')),
-                  height: 36,
-                ),
-                _LinuxWindowControl(
-                  key: const ValueKey('linux-window-close'),
-                  icon: _WindowControlIcon.close,
-                  hoverColor: const Color(0xFFC42B1C),
-                  onPressed: () => unawaited(_runWindowAction('close')),
-                  height: 36,
-                ),
+                if (Platform.isLinux) ...[
+                  Container(
+                    width: 1,
+                    height: 18,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    color: const Color(0xFF55585E),
+                  ),
+                  _LinuxWindowControl(
+                    key: const ValueKey('linux-window-minimize'),
+                    icon: _WindowControlIcon.minimize,
+                    onPressed: () => unawaited(_runWindowAction('minimize')),
+                    height: 36,
+                  ),
+                  _LinuxWindowControl(
+                    key: const ValueKey('linux-window-maximize'),
+                    icon: _isMaximized
+                        ? _WindowControlIcon.restore
+                        : _WindowControlIcon.maximize,
+                    onPressed: () =>
+                        unawaited(_runWindowAction('toggleMaximize')),
+                    height: 36,
+                  ),
+                  _LinuxWindowControl(
+                    key: const ValueKey('linux-window-close'),
+                    icon: _WindowControlIcon.close,
+                    hoverColor: const Color(0xFFC42B1C),
+                    onPressed: () => unawaited(_runWindowAction('close')),
+                    height: 36,
+                  ),
+                ],
               ],
             ),
             Center(
@@ -5280,8 +5329,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Future<void> _setCameraEnabled(bool enabled) async {
     if (!Platform.isLinux) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Camera not available on Windows')),
+      _showToast(
+        context,
+        'Camera not available on Windows',
+        isError: false,
+        notifyDesktop: false,
       );
       return;
     }
@@ -11770,6 +11822,23 @@ class _ComposerState extends State<_Composer> {
     if (_isPastingClipboard) return;
     _isPastingClipboard = true;
     try {
+      if (Platform.isWindows) {
+        final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
+        final text = clipboardData?.text;
+        if (text != null && text.isNotEmpty) {
+          await _pasteTextOrFiles(text);
+          return;
+        }
+        if (mounted) {
+          _showToast(
+            context,
+            'Image clipboard paste is not available on Windows',
+            isError: false,
+            notifyDesktop: false,
+          );
+        }
+        return;
+      }
       if (Platform.isLinux) {
         final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
         final text = clipboardData?.text;
@@ -12100,8 +12169,11 @@ class _ComposerState extends State<_Composer> {
     _closeAttachmentMenu();
     if (!Platform.isLinux) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Camera not available on Windows')),
+      _showToast(
+        context,
+        'Camera not available on Windows',
+        isError: false,
+        notifyDesktop: false,
       );
       return;
     }

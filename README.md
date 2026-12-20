@@ -54,7 +54,7 @@
   ```
 
 For a local build with video thumbnail support, place a compatible
-`ffmpeg.exe` beside `build\windows\x64\runner\Release\sara_desktop.exe`.
+`ffmpeg.exe` beside `build\windows\x64\runner\Release\Sara.exe`.
 
 ### GitHub Actions build
 
@@ -64,14 +64,14 @@ downloads and verifies a pinned static FFmpeg Windows x64 LGPL build, copies
 as `Sara-windows-x64.zip`.
 
 Download the artifact from the Actions run, or use **Run workflow** for a
-manual build. The packaged ZIP should contain `sara_desktop.exe` and the
+manual build. The packaged ZIP should contain `Sara.exe` and the
 sibling `ffmpeg.exe`.
 
 ### Running the portable ZIP
 
 1. Download and extract `Sara-windows-x64.zip`.
-2. Keep `ffmpeg.exe` in the same folder as `sara_desktop.exe`.
-3. Run `sara_desktop.exe`.
+2. Keep `ffmpeg.exe` in the same folder as `Sara.exe`.
+3. Run `Sara.exe`.
 
 The initial Windows release is unsigned. Windows SmartScreen may show a
 warning; choose **More info** > **Run anyway** only when the downloaded

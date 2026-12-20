@@ -99,6 +99,12 @@ jobs:
           if (-not (Test-Path $releaseDir)) {
             throw "Windows release directory not found: $releaseDir"
           }
+          if (-not (Test-Path (Join-Path $releaseDir "Sara.exe"))) {
+            throw "Sara.exe was not found in the Windows release directory"
+          }
+          if (-not (Test-Path (Join-Path $releaseDir "ffmpeg.exe"))) {
+            throw "ffmpeg.exe was not found in the Windows release directory"
+          }
           if (Test-Path "Sara-windows-x64.zip") {
             Remove-Item "Sara-windows-x64.zip"
           }
