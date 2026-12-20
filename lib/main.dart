@@ -47,6 +47,7 @@ import 'github_commit_service.dart';
 import 'github_release_service.dart';
 import 'link_preview_service.dart';
 import 'message_database.dart';
+import 'platform_external_open.dart';
 import 'sara_backup.dart';
 import 'smart_text_input_formatter.dart';
 import 'sound_of_text_service.dart';
@@ -68,6 +69,18 @@ Future<void> _playNotificationSoundAsset(String assetPath) async {
   } finally {
     await player.dispose();
   }
+}
+
+String _resolveFfmpegExecutable() {
+  if (Platform.isWindows) {
+    final bundledExecutable = path.join(
+      path.dirname(Platform.resolvedExecutable),
+      'ffmpeg.exe',
+    );
+    if (File(bundledExecutable).existsSync()) return bundledExecutable;
+    return 'ffmpeg.exe';
+  }
+  return 'ffmpeg';
 }
 
 Future<Uint8List?> _readClipboardImageFromSystem() async {
@@ -1266,6 +1279,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _setCameraEnabled(bool enabled) async {
+    if (!Platform.isLinux) return;
     final preferences = await SharedPreferences.getInstance();
     final saved = await preferences.setBool('sara_camera_enabled', enabled);
     if (!saved)
@@ -2278,10 +2292,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (openExternalLink != null) {
         await openExternalLink(uri);
       } else {
-        final result = await Process.run('xdg-open', [uri.toString()]);
+        final result = await openExternalUrl(uri);
         if (result.exitCode != 0) {
           throw ProcessException(
-            'xdg-open',
+            Platform.isWindows ? 'explorer.exe' : 'xdg-open',
             [uri.toString()],
             result.stderr.toString(),
             result.exitCode,
@@ -2567,9 +2581,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onClarification: (clarification) =>
             generatedClarification = clarification,
         onMedia: (attachments) => generatedAttachments = attachments,
-        captureCameraFrame: _cameraToolAvailable ? _captureFrameForSara : null,
-        approveTerminalCommand: _requestTerminalCommandApproval,
-        executeTerminalCommand: _executeTerminalCommand,
+        captureCameraFrame:
+            Platform.isLinux && _cameraToolAvailable
+                ? _captureFrameForSara
+                : null,
+        approveTerminalCommand:
+            Platform.isLinux ? _requestTerminalCommandApproval : null,
+        executeTerminalCommand:
+            Platform.isLinux ? _executeTerminalCommand : null,
         onTerminalCommandActivity:
             (request, {required running, required automaticallyAllowed}) =>
                 _updateTerminalCommandActivity(
@@ -3204,6 +3223,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     String message, {
     required String title,
   }) async {
+    if (!Platform.isLinux) return;
     if (_applicationDetached || (_applicationForeground && _chatRoomVisible)) {
       return;
     }
@@ -5258,6 +5278,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Future<void> _setCameraEnabled(bool enabled) async {
+    if (!Platform.isLinux) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Camera not available on Windows')),
+      );
+      return;
+    }
     final previous = _cameraEnabled;
     setState(() => _cameraEnabled = enabled);
     try {
@@ -5553,12 +5580,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   Future<void> _openGoogleAiStudio() async {
     try {
-      final result = await Process.run('xdg-open', [
-        'https://aistudio.google.com/app/apikey',
-      ]);
+      final result = await openExternalUrl(
+        Uri.parse('https://aistudio.google.com/app/apikey'),
+      );
       if (result.exitCode != 0) {
         throw ProcessException(
-          'xdg-open',
+          Platform.isWindows ? 'explorer.exe' : 'xdg-open',
           ['https://aistudio.google.com/app/apikey'],
           result.stderr.toString(),
           result.exitCode,
@@ -10322,10 +10349,10 @@ class _MessageRowState extends State<_MessageRow> {
       return;
     }
     try {
-      final result = await Process.run('xdg-open', [uri.toString()]);
+      final result = await openExternalUrl(uri);
       if (result.exitCode != 0) {
         throw ProcessException(
-          'xdg-open',
+          Platform.isWindows ? 'explorer.exe' : 'xdg-open',
           [uri.toString()],
           result.stderr.toString(),
           result.exitCode,
@@ -12071,6 +12098,13 @@ class _ComposerState extends State<_Composer> {
 
   Future<void> _openCamera() async {
     _closeAttachmentMenu();
+    if (!Platform.isLinux) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Camera not available on Windows')),
+      );
+      return;
+    }
     final capturedBytes = await showDialog<Uint8List>(
       context: context,
       barrierDismissible: false,
@@ -12977,7 +13011,8 @@ class _AttachmentGridState extends State<_AttachmentGrid> {
     );
     final thumbnail = File(thumbnailPath);
     try {
-      final result = await Process.run('ffmpeg', [
+      final ffmpegExecutable = _resolveFfmpegExecutable();
+      final result = await Process.run(ffmpegExecutable, [
         '-hide_banner',
         '-loglevel',
         'error',
@@ -12996,7 +13031,7 @@ class _AttachmentGridState extends State<_AttachmentGrid> {
       ]);
       if (result.exitCode != 0) {
         throw ProcessException(
-          'ffmpeg',
+          ffmpegExecutable,
           const [],
           '${result.stderr}'.trim(),
           result.exitCode,

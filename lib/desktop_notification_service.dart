@@ -22,7 +22,7 @@ class DesktopNotificationService {
     required String title,
     required String body,
   }) async {
-    if (!(_isLinux ?? Platform.isLinux)) return;
+    if (!Platform.isLinux || !(_isLinux ?? true)) return;
     try {
       final result = await _runner(
         'notify-send',

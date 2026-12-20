@@ -161,6 +161,16 @@ class TerminalCommandRunner {
     TerminalCommandRequest request, {
     TerminalCommandOutputHandler? onOutput,
   }) async {
+    if (!Platform.isLinux) {
+      return TerminalCommandResult(
+        request: request,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        skipped: true,
+        error: 'Terminal commands are only supported on Linux.',
+      );
+    }
     if (_process != null) {
       throw StateError('A terminal command is already running.');
     }
