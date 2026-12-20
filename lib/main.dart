@@ -4723,6 +4723,7 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
 
   bool _isMaximized = true;
   GitHubRelease? _availableRelease;
+  GitHubLatestRelease? _availableWindowsRelease;
   GitHubReleaseService? _ownedReleaseService;
 
   GitHubReleaseService get _releaseService =>
@@ -4732,7 +4733,7 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
   @override
   void initState() {
     super.initState();
-    if (Platform.isLinux &&
+    if ((Platform.isLinux || Platform.isWindows) &&
         (kReleaseMode || widget.githubReleaseService != null)) {
       unawaited(_checkForUpdate());
     }
@@ -4746,12 +4747,21 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
 
   Future<void> _checkForUpdate() async {
     try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (Platform.isWindows) {
+        final release = await _releaseService.fetchLatestVersion();
+        if (!mounted ||
+            !saraVersionIsNewerThan(release.version, packageInfo.version)) {
+          return;
+        }
+        setState(() => _availableWindowsRelease = release);
+        return;
+      }
       if (widget.githubReleaseService == null) {
         await _releaseService.cleanupPreviousInstall(
           Directory(path.dirname(Platform.resolvedExecutable)),
         );
       }
-      final packageInfo = await PackageInfo.fromPlatform();
       final release = await _releaseService.fetchLatestRelease();
       if (!mounted || !release.isNewerThan(packageInfo.version)) return;
       setState(() => _availableRelease = release);
@@ -4839,13 +4849,14 @@ class _LinuxWindowTitleBarState extends State<_LinuxWindowTitleBar> {
                     ),
                   ),
                 ),
-                if (Platform.isWindows)
+                if (Platform.isWindows &&
+                    _availableWindowsRelease != null)
                   Padding(
                     padding: const EdgeInsets.only(right: 4),
                     child: InkWell(
                       onTap: () => unawaited(
                         widget.onOpenLink(
-                          'https://github.com/neveerlabs/Sara/releases',
+                          _availableWindowsRelease!.releaseUrl.toString(),
                         ),
                       ),
                       borderRadius: BorderRadius.circular(4),

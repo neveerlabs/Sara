@@ -24,15 +24,20 @@ class GitHubRelease {
   final int assetSize;
 
   bool isNewerThan(String currentVersion) {
-    final releaseParts = _versionParts(version);
-    final currentParts = _versionParts(currentVersion);
-    for (var index = 0; index < releaseParts.length; index++) {
-      if (releaseParts[index] != currentParts[index]) {
-        return releaseParts[index] > currentParts[index];
-      }
-    }
-    return false;
+    return saraVersionIsNewerThan(version, currentVersion);
   }
+}
+
+class GitHubLatestRelease {
+  const GitHubLatestRelease({
+    required this.tagName,
+    required this.version,
+    required this.releaseUrl,
+  });
+
+  final String tagName;
+  final String version;
+  final Uri releaseUrl;
 }
 
 class GitHubReleaseService {
@@ -119,6 +124,34 @@ class GitHubReleaseService {
       ),
       sha256: digestMatch.group(1)!.toLowerCase(),
       assetSize: size,
+    );
+  }
+
+  Future<GitHubLatestRelease> fetchLatestVersion() async {
+    final response = await _client
+        .get(
+          _apiBaseUri.resolve('$_repositoryPath/releases/latest'),
+          headers: _headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode != 200) {
+      throw GitHubReleaseException(
+        'GitHub returned HTTP ${response.statusCode} while checking for updates.',
+      );
+    }
+
+    final release = _decodeObject(jsonDecode(response.body), 'release');
+    final tagName = _readString(release['tag_name'], 'release tag');
+    final version = _versionFromTag(tagName);
+    final releaseUrl = _validatedGitHubUrl(
+      release['html_url'],
+      '/neveerlabs/Sara/releases/tag/$tagName',
+      'release URL',
+    );
+    return GitHubLatestRelease(
+      tagName: tagName,
+      version: version,
+      releaseUrl: releaseUrl,
     );
   }
 
@@ -300,6 +333,17 @@ List<int> _versionParts(String version) {
     throw FormatException('Invalid Sara version: $version');
   }
   return [int.parse(match[1]!), int.parse(match[2]!), int.parse(match[3]!)];
+}
+
+bool saraVersionIsNewerThan(String releaseVersion, String currentVersion) {
+  final releaseParts = _versionParts(releaseVersion);
+  final currentParts = _versionParts(currentVersion);
+  for (var index = 0; index < releaseParts.length; index++) {
+    if (releaseParts[index] != currentParts[index]) {
+      return releaseParts[index] > currentParts[index];
+    }
+  }
+  return false;
 }
 
 Uri _validatedGitHubUrl(Object? rawUrl, String expectedPath, String label) {
