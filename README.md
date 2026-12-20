@@ -1,17 +1,20 @@
 <div align="center">
 	<h3><b>Sara</b></h3>
-	<p>Sara is a desktop AI chat application for Linux and a close companion for personal conversations.</p>
+	<p>Sara is a desktop AI chat application for Linux and Windows and a close companion for personal conversations.</p>
 </div>
 
 <p align="center">
-  <a href="https://github.com/neveerlabs/Sara/releases/latest">
-    <img src="https://img.shields.io/badge/Download%20app%20-blue?style=for-the-badge" alt="Download app">
-  </a>
   <a href="https://github.com/neveerlabs/Sara/releases">
     <img src="https://img.shields.io/github/v/release/neveerlabs/Sara?include_prereleases&style=for-the-badge&label=version&color=green" alt="Latest version">
   </a>
   <a href="https://github.com/neveerlabs/Sara/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange?style=for-the-badge" alt="PolyForm Noncommercial License 1.0.0">
+  </a>
+  <a href="https://github.com/neveerlabs/Sara/releases/latest/download/sara_linux_amd64.deb">
+    <img src="https://img.shields.io/badge/Linux%20(.deb)-Download-blue?style=for-the-badge&logo=linux&logoColor=white" alt="Download Sara for Linux">
+  </a>
+  <a href="https://github.com/neveerlabs/Sara/releases/latest/download/Sara-windows-x64.zip">
+    <img src="https://img.shields.io/badge/Windows%20(x64)-Download-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Sara for Windows">
   </a>
 </p>
 
